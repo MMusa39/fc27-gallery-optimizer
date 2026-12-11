@@ -1,0 +1,4104 @@
+{
+ "version": 1,
+ "updated": "2026-12-11",
+ "source": "FC 27 Gallery set list",
+ "sets": [
+  {
+   "id": 127,
+   "cat": "Rarities",
+   "name": "Season 1",
+   "size": 10,
+   "req": "r150,r22,r71",
+   "grades": [
+    1000,
+    25000,
+    60000,
+    100000,
+    150000
+   ],
+   "sTokens": 50,
+   "menOrWomen": false
+  },
+  {
+   "id": 128,
+   "cat": "Rarities",
+   "name": "POTM",
+   "size": 7,
+   "req": "r42",
+   "grades": [
+    10000,
+    100000,
+    150000,
+    200000,
+    250000
+   ],
+   "sTokens": 50,
+   "menOrWomen": false
+  },
+  {
+   "id": 99,
+   "cat": "Rarities",
+   "name": "TOTW",
+   "size": 20,
+   "req": "r3/3",
+   "grades": [
+    10,
+    125000,
+    175000,
+    300000,
+    550000
+   ],
+   "sTokens": 75,
+   "menOrWomen": false
+  },
+  {
+   "id": 102,
+   "cat": "Rarities",
+   "name": "Heroes",
+   "size": 5,
+   "req": "r72",
+   "grades": [
+    10,
+    50000,
+    75000,
+    100000,
+    200000
+   ],
+   "sTokens": 75,
+   "menOrWomen": false
+  },
+  {
+   "id": 113,
+   "cat": "Rarities",
+   "name": "Holographics",
+   "size": 5,
+   "req": "f1112",
+   "grades": [
+    10,
+    75000,
+    150000,
+    200000,
+    250000
+   ],
+   "sTokens": 75,
+   "menOrWomen": false
+  },
+  {
+   "id": 114,
+   "cat": "Rarities",
+   "name": "Squad Foundations",
+   "size": 4,
+   "req": "r87",
+   "grades": [
+    10,
+    500,
+    750,
+    1000,
+    1250
+   ],
+   "sTokens": 10,
+   "menOrWomen": false
+  },
+  {
+   "id": 116,
+   "cat": "Rarities",
+   "name": "Starter Set",
+   "size": 5,
+   "req": "t1,t2,t3",
+   "grades": [
+    10,
+    250,
+    500,
+    1000,
+    2000
+   ],
+   "sTokens": 5,
+   "menOrWomen": false
+  },
+  {
+   "id": 181,
+   "cat": "Rarities",
+   "name": "Ultimate Scream",
+   "size": 5,
+   "req": "r151",
+   "grades": [
+    1000,
+    25000,
+    50000,
+    80000,
+    115000
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 198,
+   "cat": "Rarities",
+   "name": "Hall of FUT",
+   "size": 7,
+   "req": "r9,r10",
+   "grades": [
+    1000,
+    15000,
+    25000,
+    40000,
+    60000
+   ],
+   "sTokens": 75,
+   "menOrWomen": false
+  },
+  {
+   "id": 197,
+   "cat": "Rarities",
+   "name": "Icons",
+   "size": 5,
+   "req": "r12",
+   "grades": [
+    50000,
+    75000,
+    150000,
+    200000,
+    300000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 256,
+   "cat": "Rarities",
+   "name": "Barclaysmen",
+   "size": 10,
+   "req": "r17",
+   "grades": [
+    10000,
+    125000,
+    175000,
+    210000,
+    250000
+   ],
+   "sTokens": 75,
+   "menOrWomen": false
+  },
+  {
+   "id": 30,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Arsenal",
+   "size": 20,
+   "req": "c1",
+   "grades": [
+    10,
+    110000,
+    700000,
+    1300000,
+    2500000
+   ],
+   "sTokens": 100,
+   "menOrWomen": true
+  },
+  {
+   "id": 61,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Aston Villa",
+   "size": 15,
+   "req": "c2",
+   "grades": [
+    10,
+    9000,
+    40000,
+    80000,
+    150000
+   ],
+   "sTokens": 75,
+   "menOrWomen": true
+  },
+  {
+   "id": 76,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Birmingham City",
+   "size": 15,
+   "req": "c116019",
+   "grades": [
+    10,
+    300,
+    500,
+    700,
+    1000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 22,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Bournemouth",
+   "size": 15,
+   "req": "c1943",
+   "grades": [
+    10,
+    1600,
+    2800,
+    4200,
+    5900
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 17,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Brentford",
+   "size": 15,
+   "req": "c1925",
+   "grades": [
+    10,
+    1400,
+    2700,
+    4000,
+    5700
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 26,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Brighton & Hove Albion",
+   "size": 15,
+   "req": "c1808",
+   "grades": [
+    10,
+    4000,
+    13000,
+    23500,
+    42500
+   ],
+   "sTokens": 40,
+   "menOrWomen": true
+  },
+  {
+   "id": 14,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Charlton",
+   "size": 15,
+   "req": "c132867",
+   "grades": [
+    10,
+    300,
+    500,
+    700,
+    1000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 94,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Chelsea",
+   "size": 20,
+   "req": "c5",
+   "grades": [
+    10,
+    50000,
+    600000,
+    900000,
+    1500000
+   ],
+   "sTokens": 100,
+   "menOrWomen": true
+  },
+  {
+   "id": 71,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Coventry City",
+   "size": 15,
+   "req": "c1800",
+   "grades": [
+    10,
+    400,
+    1100,
+    1700,
+    2400
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 85,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Crystal Palace",
+   "size": 15,
+   "req": "c1799",
+   "grades": [
+    10,
+    3000,
+    27500,
+    30000,
+    35000
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 56,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Everton",
+   "size": 15,
+   "req": "c7",
+   "grades": [
+    10,
+    3000,
+    15000,
+    22500,
+    36000
+   ],
+   "sTokens": 40,
+   "menOrWomen": true
+  },
+  {
+   "id": 54,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Fulham",
+   "size": 15,
+   "req": "c144",
+   "grades": [
+    10,
+    1500,
+    2700,
+    4000,
+    5700
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 45,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Hull City",
+   "size": 15,
+   "req": "c1952",
+   "grades": [
+    10,
+    400,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 6,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Ipswich Town",
+   "size": 15,
+   "req": "c94",
+   "grades": [
+    10,
+    600,
+    1400,
+    2100,
+    3000
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 20,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Leeds United",
+   "size": 15,
+   "req": "c8",
+   "grades": [
+    10,
+    1100,
+    2300,
+    3400,
+    4800
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 46,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Liverpool",
+   "size": 20,
+   "req": "c9",
+   "grades": [
+    10,
+    60000,
+    600000,
+    1100000,
+    2000000
+   ],
+   "sTokens": 100,
+   "menOrWomen": true
+  },
+  {
+   "id": 25,
+   "cat": "Premier League / Barclays WSL",
+   "name": "London City Lionesses",
+   "size": 15,
+   "req": "c132176",
+   "grades": [
+    10,
+    5000,
+    25000,
+    31500,
+    44000
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 49,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Manchester City",
+   "size": 20,
+   "req": "c10",
+   "grades": [
+    10,
+    60000,
+    700000,
+    1300000,
+    2500000
+   ],
+   "sTokens": 100,
+   "menOrWomen": true
+  },
+  {
+   "id": 44,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Manchester United",
+   "size": 20,
+   "req": "c11",
+   "grades": [
+    10,
+    20000,
+    300000,
+    700000,
+    1500000
+   ],
+   "sTokens": 100,
+   "menOrWomen": true
+  },
+  {
+   "id": 92,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Newcastle United",
+   "size": 15,
+   "req": "c13",
+   "grades": [
+    10,
+    11500,
+    154000,
+    187500,
+    250000
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 48,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Nottingham Forest",
+   "size": 15,
+   "req": "c14",
+   "grades": [
+    10,
+    2100,
+    7200,
+    10700,
+    15200
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 86,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Sunderland",
+   "size": 15,
+   "req": "c106",
+   "grades": [
+    10,
+    2500,
+    11000,
+    15000,
+    22500
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 8,
+   "cat": "Premier League / Barclays WSL",
+   "name": "Tottenham Hotspur",
+   "size": 15,
+   "req": "c18",
+   "grades": [
+    10,
+    9000,
+    40000,
+    100000,
+    200000
+   ],
+   "sTokens": 75,
+   "menOrWomen": true
+  },
+  {
+   "id": 9,
+   "cat": "Premier League / Barclays WSL",
+   "name": "West Ham",
+   "size": 15,
+   "req": "c116014",
+   "grades": [
+    10,
+    1400,
+    2000,
+    3200,
+    4600
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 16,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Athletic Club",
+   "size": 15,
+   "req": "c448",
+   "grades": [
+    10,
+    7000,
+    52500,
+    79000,
+    128000
+   ],
+   "sTokens": 40,
+   "menOrWomen": true
+  },
+  {
+   "id": 53,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Atlético de Madrid",
+   "size": 20,
+   "req": "c240",
+   "grades": [
+    10,
+    20000,
+    400000,
+    700000,
+    1300000
+   ],
+   "sTokens": 100,
+   "menOrWomen": true
+  },
+  {
+   "id": 12,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "CA Osasuna",
+   "size": 15,
+   "req": "c479",
+   "grades": [
+    10,
+    1300,
+    1800,
+    2800,
+    4100
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 81,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Celta de Vigo",
+   "size": 15,
+   "req": "c450",
+   "grades": [
+    10,
+    1300,
+    4600,
+    7000,
+    9900
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 89,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Costa Adeje Tenerife",
+   "size": 15,
+   "req": "c116332",
+   "grades": [
+    10,
+    300,
+    500,
+    700,
+    1000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 62,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Deportivo Alavés",
+   "size": 15,
+   "req": "c463",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1600
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 80,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Elche CF",
+   "size": 15,
+   "req": "c468",
+   "grades": [
+    10,
+    500,
+    1400,
+    2000,
+    2900
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 40,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "FC Badalona Women",
+   "size": 15,
+   "req": "c131125",
+   "grades": [
+    10,
+    600,
+    800,
+    1200,
+    1800
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 68,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "FC Barcelona",
+   "size": 20,
+   "req": "c241",
+   "grades": [
+    10,
+    170000,
+    1200000,
+    1800000,
+    2800000
+   ],
+   "sTokens": 100,
+   "menOrWomen": true
+  },
+  {
+   "id": 13,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Getafe CF",
+   "size": 15,
+   "req": "c1860",
+   "grades": [
+    10,
+    900,
+    1300,
+    2000,
+    3000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 11,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Granada CF",
+   "size": 15,
+   "req": "c131391",
+   "grades": [
+    10,
+    400,
+    600,
+    1000,
+    1400
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 24,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Levante UD",
+   "size": 15,
+   "req": "c1853",
+   "grades": [
+    10,
+    500,
+    700,
+    1200,
+    1700
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 97,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Logroño United",
+   "size": 15,
+   "req": "c132629",
+   "grades": [
+    10,
+    300,
+    500,
+    700,
+    1000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 35,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Madrid CFF",
+   "size": 15,
+   "req": "c116334",
+   "grades": [
+    10,
+    600,
+    2400,
+    3600,
+    5100
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 90,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Malaga CF",
+   "size": 15,
+   "req": "c573",
+   "grades": [
+    10,
+    300,
+    400,
+    700,
+    900
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 79,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Real Racing Club",
+   "size": 15,
+   "req": "c456",
+   "grades": [
+    10,
+    500,
+    600,
+    1000,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 91,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Rayo Vallecano",
+   "size": 15,
+   "req": "c480",
+   "grades": [
+    10,
+    1400,
+    2200,
+    3300,
+    4700
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 41,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "RC Deportivo",
+   "size": 15,
+   "req": "c242",
+   "grades": [
+    10,
+    500,
+    3700,
+    5500,
+    7800
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 2,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "RCD Espanyol",
+   "size": 15,
+   "req": "c452",
+   "grades": [
+    10,
+    800,
+    1500,
+    2300,
+    3200
+   ],
+   "sTokens": 20,
+   "menOrWomen": true
+  },
+  {
+   "id": 96,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Real Betis Balompié",
+   "size": 15,
+   "req": "c449",
+   "grades": [
+    10,
+    1900,
+    7300,
+    10900,
+    15400
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 74,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Real Madrid",
+   "size": 20,
+   "req": "c243",
+   "grades": [
+    10,
+    70000,
+    1000000,
+    1400000,
+    2100000
+   ],
+   "sTokens": 100,
+   "menOrWomen": true
+  },
+  {
+   "id": 42,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Real Sociedad",
+   "size": 15,
+   "req": "c457",
+   "grades": [
+    10,
+    3500,
+    22000,
+    37000,
+    65000
+   ],
+   "sTokens": 40,
+   "menOrWomen": true
+  },
+  {
+   "id": 84,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "SD Eibar",
+   "size": 15,
+   "req": "c116331",
+   "grades": [
+    10,
+    300,
+    500,
+    700,
+    1000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 32,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Sevilla FC",
+   "size": 15,
+   "req": "c481",
+   "grades": [
+    10,
+    1500,
+    4500,
+    5500,
+    7000
+   ],
+   "sTokens": 40,
+   "menOrWomen": true
+  },
+  {
+   "id": 69,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Valencia CF",
+   "size": 15,
+   "req": "c461",
+   "grades": [
+    10,
+    1300,
+    1800,
+    2800,
+    4100
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 5,
+   "cat": "LALIGA EA SPORTS / Liga F Moeve",
+   "name": "Villarreal CF",
+   "size": 15,
+   "req": "c483",
+   "grades": [
+    10,
+    1900,
+    3500,
+    5300,
+    7500
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 65,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "Bayer 04 Leverkusen",
+   "size": 15,
+   "req": "c32",
+   "grades": [
+    10,
+    9000,
+    70000,
+    160000,
+    325000
+   ],
+   "sTokens": 75,
+   "menOrWomen": true
+  },
+  {
+   "id": 4,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "Borussia Dortmund",
+   "size": 15,
+   "req": "c22",
+   "grades": [
+    10,
+    13000,
+    150000,
+    320000,
+    625000
+   ],
+   "sTokens": 75,
+   "menOrWomen": false
+  },
+  {
+   "id": 31,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "Borussia Mönchengladbach",
+   "size": 15,
+   "req": "c23",
+   "grades": [
+    10,
+    1100,
+    2400,
+    3500,
+    5000
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 59,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "Eintracht Frankfurt",
+   "size": 15,
+   "req": "c1824",
+   "grades": [
+    10,
+    9000,
+    40000,
+    80000,
+    150000
+   ],
+   "sTokens": 75,
+   "menOrWomen": true
+  },
+  {
+   "id": 10,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "FC Augsburg",
+   "size": 15,
+   "req": "c100409",
+   "grades": [
+    10,
+    800,
+    1600,
+    2400,
+    3500
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 52,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "FC Bayern München",
+   "size": 20,
+   "req": "c21",
+   "grades": [
+    10,
+    60000,
+    700000,
+    1400000,
+    2800000
+   ],
+   "sTokens": 100,
+   "menOrWomen": true
+  },
+  {
+   "id": 15,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "FC Köln",
+   "size": 15,
+   "req": "c31",
+   "grades": [
+    10,
+    1000,
+    1700,
+    2500,
+    3600
+   ],
+   "sTokens": 20,
+   "menOrWomen": true
+  },
+  {
+   "id": 73,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "1. FC Nürnberg",
+   "size": 15,
+   "req": "c131386",
+   "grades": [
+    10,
+    400,
+    600,
+    1000,
+    1400
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 64,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "FC Union Berlin",
+   "size": 15,
+   "req": "c1831",
+   "grades": [
+    10,
+    900,
+    1300,
+    2000,
+    3000
+   ],
+   "sTokens": 15,
+   "menOrWomen": true
+  },
+  {
+   "id": 33,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "FSV Mainz 05",
+   "size": 15,
+   "req": "c169",
+   "grades": [
+    10,
+    1000,
+    2200,
+    3400,
+    4800
+   ],
+   "sTokens": 20,
+   "menOrWomen": true
+  },
+  {
+   "id": 67,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "Hamburger SV",
+   "size": 15,
+   "req": "c28",
+   "grades": [
+    10,
+    500,
+    1000,
+    1400,
+    2000
+   ],
+   "sTokens": 20,
+   "menOrWomen": true
+  },
+  {
+   "id": 28,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "RB Leipzig",
+   "size": 15,
+   "req": "c112172",
+   "grades": [
+    10,
+    7000,
+    40000,
+    80000,
+    175000
+   ],
+   "sTokens": 75,
+   "menOrWomen": true
+  },
+  {
+   "id": 21,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "SC Freiburg",
+   "size": 15,
+   "req": "c25",
+   "grades": [
+    10,
+    2000,
+    11500,
+    18000,
+    30000
+   ],
+   "sTokens": 40,
+   "menOrWomen": true
+  },
+  {
+   "id": 47,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "SC Paderborn 07",
+   "size": 15,
+   "req": "c10030",
+   "grades": [
+    10,
+    400,
+    600,
+    1000,
+    1400
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 57,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "Schalke 04",
+   "size": 15,
+   "req": "c34",
+   "grades": [
+    10,
+    400,
+    600,
+    1000,
+    1400
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 38,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "SV Elversberg",
+   "size": 15,
+   "req": "c580",
+   "grades": [
+    10,
+    400,
+    600,
+    1000,
+    1400
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 19,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "TSG Hoffenheim",
+   "size": 15,
+   "req": "c10029",
+   "grades": [
+    10,
+    3000,
+    10000,
+    100000,
+    250000
+   ],
+   "sTokens": 75,
+   "menOrWomen": true
+  },
+  {
+   "id": 37,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "VfB Stuttgart",
+   "size": 15,
+   "req": "c36",
+   "grades": [
+    10,
+    1500,
+    4700,
+    7000,
+    9900
+   ],
+   "sTokens": 20,
+   "menOrWomen": true
+  },
+  {
+   "id": 88,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "VfL Wolfsburg",
+   "size": 15,
+   "req": "c115998",
+   "grades": [
+    10,
+    4000,
+    30000,
+    46000,
+    75000
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 34,
+   "cat": "Bundesliga / Frauen-Bundesliga",
+   "name": "Werder Bremen",
+   "size": 15,
+   "req": "c38",
+   "grades": [
+    10,
+    2000,
+    5500,
+    7500,
+    11000
+   ],
+   "sTokens": 40,
+   "menOrWomen": true
+  },
+  {
+   "id": 75,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "AJ Auxerre",
+   "size": 15,
+   "req": "c57",
+   "grades": [
+    10,
+    500,
+    700,
+    1000,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 87,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "Angers SCO",
+   "size": 15,
+   "req": "c1530",
+   "grades": [
+    10,
+    500,
+    700,
+    1000,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 98,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "AS Monaco",
+   "size": 15,
+   "req": "c69",
+   "grades": [
+    10,
+    1700,
+    3100,
+    4700,
+    6600
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 78,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "ESTAC Troyes",
+   "size": 15,
+   "req": "c294",
+   "grades": [
+    10,
+    400,
+    600,
+    1000,
+    1400
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 77,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "FC Fleury 91",
+   "size": 15,
+   "req": "c116036",
+   "grades": [
+    10,
+    1300,
+    1900,
+    3000,
+    4300
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 60,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "FC Lorient",
+   "size": 15,
+   "req": "c217",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1600
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 23,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "FC Nantes",
+   "size": 15,
+   "req": "c116417",
+   "grades": [
+    10,
+    500,
+    700,
+    1200,
+    1700
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 7,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "Le Havre AC",
+   "size": 15,
+   "req": "c1738",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1600
+   ],
+   "sTokens": 15,
+   "menOrWomen": true
+  },
+  {
+   "id": 82,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "Le Mans FC",
+   "size": 15,
+   "req": "c1739",
+   "grades": [
+    10,
+    300,
+    500,
+    700,
+    1000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 43,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "LOSC Lille",
+   "size": 15,
+   "req": "c65",
+   "grades": [
+    10,
+    1300,
+    2500,
+    3700,
+    5200
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 55,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "Montpellier Hérault SC",
+   "size": 15,
+   "req": "c116037",
+   "grades": [
+    10,
+    300,
+    500,
+    700,
+    1000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 1,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "OGC Nice",
+   "size": 15,
+   "req": "c72",
+   "grades": [
+    10,
+    1200,
+    2000,
+    3000,
+    4200
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 18,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "Olympique de Marseille",
+   "size": 15,
+   "req": "c219",
+   "grades": [
+    10,
+    6000,
+    50000,
+    80000,
+    150000
+   ],
+   "sTokens": 75,
+   "menOrWomen": true
+  },
+  {
+   "id": 36,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "Olympique Lyonnais",
+   "size": 15,
+   "req": "c66",
+   "grades": [
+    10,
+    58000,
+    170000,
+    400000,
+    800000
+   ],
+   "sTokens": 75,
+   "menOrWomen": true
+  },
+  {
+   "id": 3,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "Paris FC",
+   "size": 15,
+   "req": "c111817",
+   "grades": [
+    10,
+    5000,
+    20000,
+    60000,
+    125000
+   ],
+   "sTokens": 75,
+   "menOrWomen": true
+  },
+  {
+   "id": 95,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "Paris Saint-Germain",
+   "size": 20,
+   "req": "c73",
+   "grades": [
+    10,
+    80000,
+    900000,
+    1700000,
+    3100000
+   ],
+   "sTokens": 100,
+   "menOrWomen": true
+  },
+  {
+   "id": 51,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "RC Strasbourg",
+   "size": 15,
+   "req": "c76",
+   "grades": [
+    10,
+    1500,
+    5000,
+    6500,
+    9500
+   ],
+   "sTokens": 40,
+   "menOrWomen": true
+  },
+  {
+   "id": 66,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "RC Lens",
+   "size": 15,
+   "req": "c64",
+   "grades": [
+    10,
+    1000,
+    22500,
+    38000,
+    67000
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 58,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "Stade Brestois 29",
+   "size": 15,
+   "req": "c378",
+   "grades": [
+    10,
+    700,
+    1000,
+    1600,
+    2300
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 27,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "Stade Rennais FC",
+   "size": 15,
+   "req": "c74",
+   "grades": [
+    10,
+    1100,
+    4700,
+    7000,
+    9900
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 72,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "Toulouse FC",
+   "size": 15,
+   "req": "c1809",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1600
+   ],
+   "sTokens": 15,
+   "menOrWomen": true
+  },
+  {
+   "id": 50,
+   "cat": "Ligue 1 McDonald's / Arkema PL",
+   "name": "US Saint-Malo",
+   "size": 15,
+   "req": "c132861",
+   "grades": [
+    10,
+    300,
+    500,
+    700,
+    1000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 83,
+   "cat": "Serie A Enilive",
+   "name": "Bergamo Calcio",
+   "size": 15,
+   "req": "c115845",
+   "grades": [
+    10,
+    2200,
+    3600,
+    5400,
+    7600
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 93,
+   "cat": "Serie A Enilive",
+   "name": "Bologna",
+   "size": 15,
+   "req": "c189",
+   "grades": [
+    10,
+    1300,
+    2800,
+    4100,
+    5900
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 39,
+   "cat": "Serie A Enilive",
+   "name": "Cagliari",
+   "size": 15,
+   "req": "c1842",
+   "grades": [
+    10,
+    700,
+    1000,
+    1500,
+    2200
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 63,
+   "cat": "Serie A Enilive",
+   "name": "Como",
+   "size": 15,
+   "req": "c1745",
+   "grades": [
+    10,
+    2000,
+    13000,
+    15500,
+    19500
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 70,
+   "cat": "Serie A Enilive",
+   "name": "Fiorentina",
+   "size": 15,
+   "req": "c110374",
+   "grades": [
+    10,
+    1900,
+    5600,
+    8400,
+    11800
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 123,
+   "cat": "Serie A Enilive",
+   "name": "Frosinone",
+   "size": 15,
+   "req": "c111657",
+   "grades": [
+    10,
+    200,
+    320,
+    480,
+    720
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 126,
+   "cat": "Serie A Enilive",
+   "name": "Genoa",
+   "size": 15,
+   "req": "c110556",
+   "grades": [
+    10,
+    600,
+    900,
+    1400,
+    2000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 119,
+   "cat": "Serie A Enilive",
+   "name": "Juventus",
+   "size": 15,
+   "req": "c45",
+   "grades": [
+    10,
+    12000,
+    60000,
+    180000,
+    375000
+   ],
+   "sTokens": 75,
+   "menOrWomen": false
+  },
+  {
+   "id": 110,
+   "cat": "Serie A Enilive",
+   "name": "SS Lazio",
+   "size": 15,
+   "req": "c115841",
+   "grades": [
+    10,
+    2000,
+    3400,
+    5100,
+    7200
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 124,
+   "cat": "Serie A Enilive",
+   "name": "Lecce",
+   "size": 15,
+   "req": "c347",
+   "grades": [
+    10,
+    500,
+    800,
+    1200,
+    1700
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 107,
+   "cat": "Serie A Enilive",
+   "name": "Lombardia FC",
+   "size": 15,
+   "req": "c131682",
+   "grades": [
+    10,
+    41000,
+    220000,
+    440000,
+    825000
+   ],
+   "sTokens": 75,
+   "menOrWomen": false
+  },
+  {
+   "id": 29,
+   "cat": "Serie A Enilive",
+   "name": "Milano FC",
+   "size": 15,
+   "req": "c131681",
+   "grades": [
+    10,
+    10000,
+    180000,
+    400000,
+    825000
+   ],
+   "sTokens": 75,
+   "menOrWomen": false
+  },
+  {
+   "id": 105,
+   "cat": "Serie A Enilive",
+   "name": "Monza",
+   "size": 15,
+   "req": "c111811",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1700
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 112,
+   "cat": "Serie A Enilive",
+   "name": "Napoli",
+   "size": 15,
+   "req": "c48",
+   "grades": [
+    10,
+    13000,
+    180000,
+    280000,
+    450000
+   ],
+   "sTokens": 75,
+   "menOrWomen": false
+  },
+  {
+   "id": 125,
+   "cat": "Serie A Enilive",
+   "name": "Parma",
+   "size": 15,
+   "req": "c50",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1600
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 104,
+   "cat": "Serie A Enilive",
+   "name": "Roma",
+   "size": 15,
+   "req": "c52",
+   "grades": [
+    10,
+    10000,
+    80000,
+    160000,
+    300000
+   ],
+   "sTokens": 75,
+   "menOrWomen": false
+  },
+  {
+   "id": 118,
+   "cat": "Serie A Enilive",
+   "name": "Sassuolo",
+   "size": 15,
+   "req": "c111974",
+   "grades": [
+    10,
+    600,
+    5100,
+    7300,
+    9565
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 117,
+   "cat": "Serie A Enilive",
+   "name": "Torino",
+   "size": 15,
+   "req": "c54",
+   "grades": [
+    10,
+    1100,
+    1800,
+    2700,
+    3900
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 106,
+   "cat": "Serie A Enilive",
+   "name": "Udinese",
+   "size": 15,
+   "req": "c55",
+   "grades": [
+    10,
+    500,
+    700,
+    1200,
+    1700
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 101,
+   "cat": "Serie A Enilive",
+   "name": "Venezia",
+   "size": 15,
+   "req": "c205",
+   "grades": [
+    10,
+    500,
+    600,
+    1000,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 192,
+   "cat": "ROSHN Saudi League",
+   "name": "Abha",
+   "size": 15,
+   "req": "c113058",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 129,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Ahli",
+   "size": 15,
+   "req": "c112387",
+   "grades": [
+    10,
+    1500,
+    3500,
+    5000,
+    7500
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 146,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Ettifaq",
+   "size": 15,
+   "req": "c112096",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 144,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Faisaly",
+   "size": 15,
+   "req": "c112389",
+   "grades": [
+    10,
+    300,
+    400,
+    600,
+    900
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 154,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Fateh",
+   "size": 15,
+   "req": "c112390",
+   "grades": [
+    10,
+    400,
+    500,
+    800,
+    1200
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 143,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Fayha",
+   "size": 15,
+   "req": "c113057",
+   "grades": [
+    10,
+    400,
+    500,
+    800,
+    1200
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 160,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Hazem",
+   "size": 15,
+   "req": "c113222",
+   "grades": [
+    10,
+    300,
+    400,
+    600,
+    900
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 190,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Hilal",
+   "size": 15,
+   "req": "c605",
+   "grades": [
+    10,
+    3000,
+    7500,
+    11000,
+    15500
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 196,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Ittihad",
+   "size": 15,
+   "req": "c607",
+   "grades": [
+    10,
+    2500,
+    3500,
+    5500,
+    8000
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 185,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Khaleej",
+   "size": 15,
+   "req": "c112883",
+   "grades": [
+    10,
+    400,
+    500,
+    800,
+    1200
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 138,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Kholood",
+   "size": 15,
+   "req": "c131735",
+   "grades": [
+    10,
+    400,
+    500,
+    800,
+    1200
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 153,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Nassr",
+   "size": 15,
+   "req": "c112139",
+   "grades": [
+    10,
+    3000,
+    11500,
+    17000,
+    24000
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 171,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Qadsiah",
+   "size": 15,
+   "req": "c112391",
+   "grades": [
+    10,
+    1200,
+    1700,
+    2700,
+    4000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 195,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Riyadh",
+   "size": 15,
+   "req": "c113037",
+   "grades": [
+    10,
+    400,
+    500,
+    800,
+    1200
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 149,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Shabab",
+   "size": 15,
+   "req": "c111674",
+   "grades": [
+    10,
+    500,
+    1000,
+    1500,
+    2500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 148,
+   "cat": "ROSHN Saudi League",
+   "name": "Al Taawoun",
+   "size": 15,
+   "req": "c112393",
+   "grades": [
+    10,
+    600,
+    800,
+    1300,
+    1900
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 189,
+   "cat": "ROSHN Saudi League",
+   "name": "Diriyah",
+   "size": 15,
+   "req": "c113224",
+   "grades": [
+    10,
+    600,
+    800,
+    1300,
+    1900
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 145,
+   "cat": "ROSHN Saudi League",
+   "name": "Neom SC",
+   "size": 15,
+   "req": "c131798",
+   "grades": [
+    10,
+    500,
+    800,
+    1200,
+    1800
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 179,
+   "cat": "MLS",
+   "name": "Atlanta United",
+   "size": 15,
+   "req": "c112885",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 188,
+   "cat": "MLS",
+   "name": "Austin FC",
+   "size": 15,
+   "req": "c114161",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 139,
+   "cat": "MLS",
+   "name": "CF Montréal",
+   "size": 15,
+   "req": "c111139",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 150,
+   "cat": "MLS",
+   "name": "Charlotte FC",
+   "size": 15,
+   "req": "c114640",
+   "grades": [
+    11,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 191,
+   "cat": "MLS",
+   "name": "Chicago Fire FC",
+   "size": 15,
+   "req": "c693",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 158,
+   "cat": "MLS",
+   "name": "Colorado Rapids",
+   "size": 15,
+   "req": "c694",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 169,
+   "cat": "MLS",
+   "name": "Columbus Crew",
+   "size": 15,
+   "req": "c687",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 167,
+   "cat": "MLS",
+   "name": "D.C. United",
+   "size": 15,
+   "req": "c688",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 186,
+   "cat": "MLS",
+   "name": "FC Cincinnati",
+   "size": 15,
+   "req": "c113149",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 152,
+   "cat": "MLS",
+   "name": "FC Dallas",
+   "size": 15,
+   "req": "c695",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 133,
+   "cat": "MLS",
+   "name": "Houston Dynamo",
+   "size": 15,
+   "req": "c698",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 162,
+   "cat": "MLS",
+   "name": "Inter Miami CF",
+   "size": 15,
+   "req": "c112893",
+   "grades": [
+    10,
+    2000,
+    4000,
+    5500,
+    8000
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 137,
+   "cat": "MLS",
+   "name": "LA Galaxy",
+   "size": 15,
+   "req": "c697",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 140,
+   "cat": "MLS",
+   "name": "LAFC",
+   "size": 15,
+   "req": "c112996",
+   "grades": [
+    10,
+    1000,
+    2000,
+    3000,
+    4000
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 176,
+   "cat": "MLS",
+   "name": "Minnesota United",
+   "size": 15,
+   "req": "c111138",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 168,
+   "cat": "MLS",
+   "name": "Nashville SC",
+   "size": 15,
+   "req": "c114162",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 184,
+   "cat": "MLS",
+   "name": "New England Revolution",
+   "size": 15,
+   "req": "c691",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 163,
+   "cat": "MLS",
+   "name": "New York City FC",
+   "size": 15,
+   "req": "c112828",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 175,
+   "cat": "MLS",
+   "name": "Orlando City Soccer Club",
+   "size": 15,
+   "req": "c112606",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 164,
+   "cat": "MLS",
+   "name": "Philadelphia Union",
+   "size": 15,
+   "req": "c112134",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 141,
+   "cat": "MLS",
+   "name": "Portland Timbers",
+   "size": 15,
+   "req": "c111140",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 170,
+   "cat": "MLS",
+   "name": "Real Salt Lake",
+   "size": 15,
+   "req": "c111065",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 156,
+   "cat": "MLS",
+   "name": "New York Red Bulls",
+   "size": 15,
+   "req": "c689",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 132,
+   "cat": "MLS",
+   "name": "San Diego FC",
+   "size": 15,
+   "req": "c131439",
+   "grades": [
+    18,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 165,
+   "cat": "MLS",
+   "name": "San Jose Earthquakes",
+   "size": 15,
+   "req": "c111928",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 194,
+   "cat": "MLS",
+   "name": "Seattle Sounders FC",
+   "size": 15,
+   "req": "c111144",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 166,
+   "cat": "MLS",
+   "name": "Sporting Kansas City",
+   "size": 15,
+   "req": "c696",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 174,
+   "cat": "MLS",
+   "name": "St. Louis CITY SC",
+   "size": 15,
+   "req": "c113018",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 135,
+   "cat": "MLS",
+   "name": "Toronto FC",
+   "size": 15,
+   "req": "c111651",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 147,
+   "cat": "MLS",
+   "name": "Vancouver Whitecaps FC",
+   "size": 15,
+   "req": "c101112",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 187,
+   "cat": "National Women's Soccer League",
+   "name": "Angel City FC",
+   "size": 15,
+   "req": "c116311",
+   "grades": [
+    10,
+    1800,
+    2500,
+    3750,
+    5500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 157,
+   "cat": "National Women's Soccer League",
+   "name": "Bay Football Club",
+   "size": 15,
+   "req": "c131477",
+   "grades": [
+    10,
+    1600,
+    2250,
+    3500,
+    5000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 177,
+   "cat": "National Women's Soccer League",
+   "name": "Boston Legacy FC",
+   "size": 15,
+   "req": "c132697",
+   "grades": [
+    10,
+    1000,
+    1250,
+    2250,
+    3000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 161,
+   "cat": "National Women's Soccer League",
+   "name": "Chicago Stars FC",
+   "size": 15,
+   "req": "c116305",
+   "grades": [
+    10,
+    2700,
+    3750,
+    6000,
+    8750
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 142,
+   "cat": "National Women's Soccer League",
+   "name": "Denver Summit FC",
+   "size": 15,
+   "req": "c132698",
+   "grades": [
+    10,
+    2500,
+    3500,
+    6000,
+    8500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 182,
+   "cat": "National Women's Soccer League",
+   "name": "Gotham FC",
+   "size": 15,
+   "req": "c116310",
+   "grades": [
+    10,
+    4000,
+    24500,
+    37000,
+    52500
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 151,
+   "cat": "National Women's Soccer League",
+   "name": "Houston Dash",
+   "size": 15,
+   "req": "c116306",
+   "grades": [
+    10,
+    1600,
+    2250,
+    3500,
+    5250
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 178,
+   "cat": "National Women's Soccer League",
+   "name": "Kansas City Current",
+   "size": 15,
+   "req": "c116309",
+   "grades": [
+    10,
+    5000,
+    16000,
+    24000,
+    34500
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 180,
+   "cat": "National Women's Soccer League",
+   "name": "North Carolina Courage",
+   "size": 15,
+   "req": "c116303",
+   "grades": [
+    10,
+    1100,
+    1500,
+    2500,
+    3500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 159,
+   "cat": "National Women's Soccer League",
+   "name": "Orlando Pride",
+   "size": 15,
+   "req": "c116307",
+   "grades": [
+    10,
+    2700,
+    3750,
+    6000,
+    8750
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 136,
+   "cat": "National Women's Soccer League",
+   "name": "Portland Thorns FC",
+   "size": 15,
+   "req": "c116302",
+   "grades": [
+    10,
+    3800,
+    5250,
+    8250,
+    12000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 131,
+   "cat": "National Women's Soccer League",
+   "name": "Racing Louisville FC",
+   "size": 15,
+   "req": "c116308",
+   "grades": [
+    10,
+    1000,
+    1250,
+    2250,
+    3000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 183,
+   "cat": "National Women's Soccer League",
+   "name": "San Diego Wave FC",
+   "size": 15,
+   "req": "c116312",
+   "grades": [
+    10,
+    2200,
+    3000,
+    4750,
+    7000
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 172,
+   "cat": "National Women's Soccer League",
+   "name": "Seattle Reign FC",
+   "size": 15,
+   "req": "c116300",
+   "grades": [
+    10,
+    1500,
+    2000,
+    3250,
+    4750
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 130,
+   "cat": "National Women's Soccer League",
+   "name": "Utah Royals FC",
+   "size": 15,
+   "req": "c131478",
+   "grades": [
+    10,
+    1000,
+    1500,
+    2250,
+    3250
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 134,
+   "cat": "National Women's Soccer League",
+   "name": "Washington Spirit",
+   "size": 15,
+   "req": "c116304",
+   "grades": [
+    10,
+    2500,
+    4000,
+    5500,
+    7500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 214,
+   "cat": "Liga Portugal",
+   "name": "Académico de Viseu FC",
+   "size": 15,
+   "req": "c112587",
+   "grades": [
+    10,
+    400,
+    500,
+    800,
+    1200
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 204,
+   "cat": "Liga Portugal",
+   "name": "Nacional da Madeira",
+   "size": 15,
+   "req": "c1891",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 207,
+   "cat": "Liga Portugal",
+   "name": "Santa Clara",
+   "size": 15,
+   "req": "c1438",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 213,
+   "cat": "Liga Portugal",
+   "name": "Estrela Amadora",
+   "size": 15,
+   "req": "c718",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 212,
+   "cat": "Liga Portugal",
+   "name": "Casa Pia AC",
+   "size": 15,
+   "req": "c114510",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 203,
+   "cat": "Liga Portugal",
+   "name": "FC Alverca",
+   "size": 15,
+   "req": "c717",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 208,
+   "cat": "Liga Portugal",
+   "name": "FC Arouca",
+   "size": 15,
+   "req": "c112513",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 201,
+   "cat": "Liga Portugal",
+   "name": "FC Famalicão",
+   "size": 15,
+   "req": "c112809",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 210,
+   "cat": "Liga Portugal",
+   "name": "FC Porto",
+   "size": 15,
+   "req": "c236",
+   "grades": [
+    10,
+    1500,
+    5000,
+    8000,
+    11000
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 206,
+   "cat": "Liga Portugal",
+   "name": "Estoril Praia",
+   "size": 15,
+   "req": "c10020",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 199,
+   "cat": "Liga Portugal",
+   "name": "Gil Vicente FC",
+   "size": 15,
+   "req": "c1888",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 205,
+   "cat": "Liga Portugal",
+   "name": "Marítimo da Madeira",
+   "size": 15,
+   "req": "c1893",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 211,
+   "cat": "Liga Portugal",
+   "name": "Moreirense FC",
+   "size": 15,
+   "req": "c1900",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 216,
+   "cat": "Liga Portugal",
+   "name": "Rio Ave FC",
+   "size": 15,
+   "req": "c744",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 200,
+   "cat": "Liga Portugal",
+   "name": "SC Braga",
+   "size": 15,
+   "req": "c1896",
+   "grades": [
+    10,
+    1000,
+    2000,
+    3500,
+    4500
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 202,
+   "cat": "Liga Portugal",
+   "name": "SL Benfica",
+   "size": 15,
+   "req": "c234",
+   "grades": [
+    10,
+    2000,
+    9000,
+    14000,
+    20000
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 215,
+   "cat": "Liga Portugal",
+   "name": "Sporting CP",
+   "size": 15,
+   "req": "c237",
+   "grades": [
+    10,
+    1500,
+    5000,
+    8000,
+    11000
+   ],
+   "sTokens": 20,
+   "menOrWomen": false
+  },
+  {
+   "id": 209,
+   "cat": "Liga Portugal",
+   "name": "Vitória SC",
+   "size": 15,
+   "req": "c1887",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 240,
+   "cat": "Trendyol Süper Lig",
+   "name": "Amed Sportif Faaliyetler",
+   "size": 15,
+   "req": "c132392",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 236,
+   "cat": "Trendyol Süper Lig",
+   "name": "Arca Çorum FK",
+   "size": 15,
+   "req": "c132868",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 255,
+   "cat": "Trendyol Süper Lig",
+   "name": "Beşiktaş JK",
+   "size": 15,
+   "req": "c327",
+   "grades": [
+    10,
+    2000,
+    15000,
+    25000,
+    40000
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 250,
+   "cat": "Trendyol Süper Lig",
+   "name": "Çaykur Rizespor",
+   "size": 15,
+   "req": "c101037",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 244,
+   "cat": "Trendyol Süper Lig",
+   "name": "Corendon Alanyaspor",
+   "size": 15,
+   "req": "c113142",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 224,
+   "cat": "Trendyol Süper Lig",
+   "name": "Erzurumspor Futbol Kulübü",
+   "size": 15,
+   "req": "c749",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 254,
+   "cat": "Trendyol Süper Lig",
+   "name": "Eyüpspor",
+   "size": 15,
+   "req": "c131174",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 220,
+   "cat": "Trendyol Süper Lig",
+   "name": "Fenerbahçe SK",
+   "size": 15,
+   "req": "c326",
+   "grades": [
+    10,
+    2000,
+    15000,
+    25000,
+    40000
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 252,
+   "cat": "Trendyol Süper Lig",
+   "name": "Galatasaray SK",
+   "size": 15,
+   "req": "c325",
+   "grades": [
+    10,
+    4000,
+    35000,
+    60000,
+    100000
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 241,
+   "cat": "Trendyol Süper Lig",
+   "name": "Gaziantep FK",
+   "size": 15,
+   "req": "c110776",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 242,
+   "cat": "Trendyol Süper Lig",
+   "name": "Gençlerbirliği SK",
+   "size": 15,
+   "req": "c101025",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 243,
+   "cat": "Trendyol Süper Lig",
+   "name": "Göztepe SK",
+   "size": 15,
+   "req": "c101026",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 230,
+   "cat": "Trendyol Süper Lig",
+   "name": "İstanbul Başakşehir FK",
+   "size": 15,
+   "req": "c101014",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 237,
+   "cat": "Trendyol Süper Lig",
+   "name": "Kasımpaşa SK",
+   "size": 15,
+   "req": "c111339",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 239,
+   "cat": "Trendyol Süper Lig",
+   "name": "Kocaelispor",
+   "size": 15,
+   "req": "c101032",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 248,
+   "cat": "Trendyol Süper Lig",
+   "name": "Samsunspor A.Ş",
+   "size": 15,
+   "req": "c748",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 225,
+   "cat": "Trendyol Süper Lig",
+   "name": "Trabzonspor",
+   "size": 15,
+   "req": "c436",
+   "grades": [
+    10,
+    3000,
+    25000,
+    50000,
+    90000
+   ],
+   "sTokens": 40,
+   "menOrWomen": false
+  },
+  {
+   "id": 249,
+   "cat": "Trendyol Süper Lig",
+   "name": "Tümosan Konyaspor",
+   "size": 15,
+   "req": "c101033",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 218,
+   "cat": "Liga BBVA MX",
+   "name": "Atlante FC",
+   "size": 15,
+   "req": "c101116",
+   "grades": [
+    10,
+    400,
+    500,
+    800,
+    1200
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 219,
+   "cat": "Liga BBVA MX",
+   "name": "Atlas FC",
+   "size": 15,
+   "req": "c101114",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 233,
+   "cat": "Liga BBVA MX",
+   "name": "Atlético de San Luis",
+   "size": 15,
+   "req": "c112678",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 226,
+   "cat": "Liga BBVA MX",
+   "name": "CF Cruz Azul",
+   "size": 15,
+   "req": "c1878",
+   "grades": [
+    5,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 227,
+   "cat": "Liga BBVA MX",
+   "name": "CF Monterrey",
+   "size": 15,
+   "req": "c1032",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 235,
+   "cat": "Liga BBVA MX",
+   "name": "Club América",
+   "size": 15,
+   "req": "c1879",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 221,
+   "cat": "Liga BBVA MX",
+   "name": "Club Deportivo Guadalajara",
+   "size": 15,
+   "req": "c1880",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 231,
+   "cat": "Liga BBVA MX",
+   "name": "Club León",
+   "size": 15,
+   "req": "c110781",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 223,
+   "cat": "Liga BBVA MX",
+   "name": "Club Necaxa",
+   "size": 15,
+   "req": "c101121",
+   "grades": [
+    10,
+    400,
+    500,
+    800,
+    1200
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 246,
+   "cat": "Liga BBVA MX",
+   "name": "Club Pachuca",
+   "size": 15,
+   "req": "c110147",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 232,
+   "cat": "Liga BBVA MX",
+   "name": "Club Puebla",
+   "size": 15,
+   "req": "c110152",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 228,
+   "cat": "Liga BBVA MX",
+   "name": "Club Santos Laguna",
+   "size": 15,
+   "req": "c110144",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 222,
+   "cat": "Liga BBVA MX",
+   "name": "Club Tigres UANL",
+   "size": 15,
+   "req": "c1970",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 245,
+   "cat": "Liga BBVA MX",
+   "name": "Club Tijuana",
+   "size": 15,
+   "req": "c111678",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 247,
+   "cat": "Liga BBVA MX",
+   "name": "Deportivo Toluca FC",
+   "size": 15,
+   "req": "c1882",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 253,
+   "cat": "Liga BBVA MX",
+   "name": "FC Juárez",
+   "size": 15,
+   "req": "c113134",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 234,
+   "cat": "Liga BBVA MX",
+   "name": "Pumas UNAM",
+   "size": 15,
+   "req": "c1881",
+   "grades": [
+    10,
+    500,
+    700,
+    1100,
+    1500
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 238,
+   "cat": "Liga BBVA MX",
+   "name": "Querétaro FC",
+   "size": 15,
+   "req": "c110150",
+   "grades": [
+    10,
+    400,
+    500,
+    800,
+    1200
+   ],
+   "sTokens": 15,
+   "menOrWomen": false
+  },
+  {
+   "id": 108,
+   "cat": "Leagues",
+   "name": "Premier League",
+   "size": 30,
+   "req": "l13",
+   "grades": [
+    10,
+    400000,
+    800000,
+    1900000,
+    4000000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 100,
+   "cat": "Leagues",
+   "name": "Barclays WSL",
+   "size": 30,
+   "req": "l2216",
+   "grades": [
+    10,
+    200000,
+    725000,
+    1900000,
+    4000000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 111,
+   "cat": "Leagues",
+   "name": "Ligue 1 McDonald's",
+   "size": 30,
+   "req": "l16",
+   "grades": [
+    10,
+    75000,
+    275000,
+    1600000,
+    4000000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 115,
+   "cat": "Leagues",
+   "name": "Arkema PL",
+   "size": 30,
+   "req": "l2218",
+   "grades": [
+    10,
+    75000,
+    575000,
+    1800000,
+    4000000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 109,
+   "cat": "Leagues",
+   "name": "LALIGA EA SPORTS",
+   "size": 30,
+   "req": "l53",
+   "grades": [
+    10,
+    275000,
+    725000,
+    1900000,
+    4000000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 121,
+   "cat": "Leagues",
+   "name": "Liga F Moeve",
+   "size": 30,
+   "req": "l2222",
+   "grades": [
+    10,
+    125000,
+    625000,
+    1800000,
+    4000000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 103,
+   "cat": "Leagues",
+   "name": "Serie A Enilive",
+   "size": 30,
+   "req": "l31",
+   "grades": [
+    10,
+    100000,
+    425000,
+    1500000,
+    3500000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 122,
+   "cat": "Leagues",
+   "name": "Bundesliga",
+   "size": 30,
+   "req": "l19",
+   "grades": [
+    10,
+    100000,
+    400000,
+    1500000,
+    3500000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 120,
+   "cat": "Leagues",
+   "name": "Frauen-Bundesliga",
+   "size": 30,
+   "req": "l2215",
+   "grades": [
+    10,
+    50000,
+    200000,
+    1400000,
+    3500000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 155,
+   "cat": "Leagues",
+   "name": "ROSHN Saudi Pro League",
+   "size": 30,
+   "req": "l350",
+   "grades": [
+    10,
+    35000,
+    135000,
+    1000000,
+    2500000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 173,
+   "cat": "Leagues",
+   "name": "MLS",
+   "size": 30,
+   "req": "l39",
+   "grades": [
+    10,
+    15000,
+    30000,
+    500000,
+    1500000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 193,
+   "cat": "Leagues",
+   "name": "NWSL",
+   "size": 30,
+   "req": "l2221",
+   "grades": [
+    10,
+    65000,
+    330000,
+    1600000,
+    4000000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 217,
+   "cat": "Leagues",
+   "name": "Liga Portugal",
+   "size": 30,
+   "req": "l308",
+   "grades": [
+    10,
+    15000,
+    30000,
+    750000,
+    2000000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 229,
+   "cat": "Leagues",
+   "name": "Liga BBVA MX",
+   "size": 30,
+   "req": "l341",
+   "grades": [
+    10,
+    3000,
+    10000,
+    75000,
+    200000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  },
+  {
+   "id": 251,
+   "cat": "Leagues",
+   "name": "Trendyol Süper Lig",
+   "size": 30,
+   "req": "l68",
+   "grades": [
+    10,
+    15000,
+    30000,
+    750000,
+    2000000
+   ],
+   "sTokens": 100,
+   "menOrWomen": false
+  }
+ ],
+ "tags": null
+}

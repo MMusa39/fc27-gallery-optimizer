@@ -1,0 +1,332 @@
+"""End-to-end check: real extension scripts on a mock FC 27 Web App page."""
+import json, random, sys, pathlib, re, os
+from playwright.sync_api import sync_playwright
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+src = lambda f: (ROOT / "src" / f).read_text()
+random.seed(3)
+
+TEAMS = {1: ("Arsenal", 13), 9: ("Liverpool", 13), 5: ("Chelsea", 13), 73: ("Paris SG", 16), 219: ("Marseille", 16),
+         5001: ("Arsenal W", 2216), 5002: ("Chelsea W", 2216), 112658: ("Icons", 2118)}
+LEAGUES = {13: "Premier League", 16: "Ligue 1", 2216: "Barclays WSL", 2118: "Icons"}
+POS = ["GK", "CB", "LB", "RB", "CDM", "CM", "CAM", "LM", "RM", "ST", "LW", "RW"]
+GOLD = {75: 90, 76: 100, 77: 120, 78: 140, 79: 160, 80: 180, 81: 280, 82: 340, 83: 410, 84: 830, 85: 2100, 86: 4100, 87: 5500, 88: 8300}
+
+def score(r): return GOLD.get(r, 20 + r)
+
+club_items = []
+for i in range(260):
+    team = random.choice([1, 9, 5, 73, 219, 5001, 5002, 1, 9])
+    r = random.randint(58, 88)
+    club_items.append(dict(id=1000 + i, definitionId=200000 + (i % 230), rating=r, teamId=team, leagueId=TEAMS[team][1],
+                           nationId=random.choice([14, 18, 21, 27, 54]), rareflag=3 if random.random() < .05 else 1,
+                           owners=1 if random.random() < .35 else 2, sbsScore=score(r), preferredPosition=POS.index(random.choice(POS)) if False else random.choice([0, 5, 7, 3, 10, 14, 18, 16, 12, 25, 27, 23]),
+                           skillMoves=random.randint(2, 5), weakFoot=random.randint(2, 5), name=f"Club{i}"))
+for i in range(3):
+    club_items.append(dict(id=9000 + i, definitionId=190000 + i, rating=88, teamId=112658, leagueId=2118, nationId=54, rareflag=12,
+                           owners=1, sbsScore=20000, preferredPosition=25, skillMoves=4, weakFoot=4, name=f"Icon{i}"))
+for i in range(6):
+    club_items.append(dict(id=9500 + i, definitionId=195000 + i, rating=86, teamId=9, leagueId=13, nationId=14, rareflag=200,
+                           owners=1, sbsScore=6000, preferredPosition=14, skillMoves=3, weakFoot=3, name=f"Wildcard{i}"))
+# Cards owned before (sold) that only show up once, e.g. when a pack was opened.
+past_raw = [dict(id=7000 + i, resourceId=300000 + i, itemType="player", rating=86, teamid=1, leagueId=13, nation=14, rareflag=1,
+                 owners=1, gradingScore=4100, preferredPosition="CB", skillmoves=1, weakfootabilitytypecode=3) for i in range(12)]
+market_raw = [dict(id=8000 + i, resourceId=310000 + i, isCollected=(i == 0), itemType="player", rating=89, teamid=1, leagueId=13, nation=14, rareflag=1,
+                   owners=3, gradingScore=11000, preferredPosition="ST", skillmoves=3, weakfootabilitytypecode=3) for i in range(5)]
+loan_raw = [dict(id=8800, resourceId=320000, itemType="player", rating=90, teamid=1, leagueId=13, nation=14, rareflag=1, owners=1,
+                 gradingScore=14000, preferredPosition="ST", skillmoves=3, weakfootabilitytypecode=3, loans=5)]
+
+# Sold cards: only EA's Gallery history (concept search, isCollected) knows about them.
+gallery_defs = [dict(definitionId=400000 + i, rating=87, teamId=1, leagueId=13, nationId=14, rareflag=1, sbsScore=5500,
+                     preferredPosition=25, possiblePositions=[25, 27], skillMoves=4, weakFoot=4, isCollected=True, name=f"Sold{i}")
+                for i in range(8)]
+gallery_defs += [dict(definitionId=c["definitionId"], rating=c["rating"], teamId=c["teamId"], leagueId=c["leagueId"], nationId=c["nationId"],
+                      rareflag=c["rareflag"], sbsScore=c["sbsScore"], preferredPosition=c["preferredPosition"], possiblePositions=[c["preferredPosition"]],
+                      skillMoves=c["skillMoves"], weakFoot=c["weakFoot"], isCollected=True) for c in club_items]
+gallery_defs = list({g["definitionId"]: g for g in gallery_defs}.values())
+static_ids = sorted({g["definitionId"] for g in gallery_defs} | set(range(500000, 502100)))
+MOCK = """
+<script>
+var PlayerPosition = {}; ["GK","SW","RWB","RB","RCB","CB","LCB","LB","LWB","RDM","CDM","LDM","RM","RCM","CM","LCM","LM","RAM","CAM","LAM","RF","CF","LF","RW","RS","ST","LS","LW"].forEach((p,i)=>{PlayerPosition[p]=i;PlayerPosition[i]=p;});
+var SearchType = {PLAYER:"player"};
+function UTSearchCriteriaDTO(){this.count=21;this.offset=0;this.defId=[];}
+var SearchCategory = {ANY: "any"};
+// Mock item factory: like the real one, it drops isCollected from the raw JSON.
+function UTItemEntityFactory(){}
+UTItemEntityFactory.prototype.createItem = function(t){ const e = Object.assign({}, t); delete e.isCollected; e.isPlayer=()=>true; e.isLimitedUse=()=>false; return e; };
+const TEAMS = %(teams)s, LEAGUES = %(leagues)s, CLUB = %(club)s;
+const names = {};
+CLUB.forEach(c => names[c.definitionId & 16777215] = c.name);
+function ent(c){ return Object.assign({isPlayer:()=>true,isLimitedUse:()=>false}, c); }
+function obs(result){ return {observe(scope, cb){ setTimeout(()=>cb(this, result), 5); }, unobserve(){}}; }
+const GALLERY = %(gallery)s;   // definitions EA has in this user's Gallery history
+const STATIC = %(static)s;     // all player definitions in the game
+const GDEF = new Map(GALLERY.map(g => [g.definitionId, g]));
+GALLERY.forEach(g => { if (g.name) names[g.definitionId & 16777215] = g.name; });
+var services = {
+  Localization: {localize: k => ({"item.raretype3": "Team of the Week", "item.raretype12": "Base Icon", "item.raretype200": "Winter Wildcards"})[k] || "*" + k}, Item: {
+    searchStorageItems: c => obs({success:true, response:{items:[], endOfList:true}}),
+    searchConceptItems(c){ window.__conceptCalls=(window.__conceptCalls||0)+1;
+      const f = new UTItemEntityFactory();
+      const all = c.defId.map(id => GDEF.get(id) || {definitionId:id, rating:70, teamId:1, leagueId:13, nationId:14, rareflag:1, sbsScore:300, preferredPosition:5, possiblePositions:[5], skillMoves:2, weakFoot:2, isCollected:false})
+        .map(r => f.createItem(Object.assign({}, r, {concept:true, owners:0})));
+      const items = all.slice(c.offset, c.offset + c.count);
+      return obs({success:true, status:200, response:{items, retrievedAll: c.offset + c.count >= all.length}}); }
+  },
+  Club: {search(c){ window.__pages=(window.__pages||0)+1; const items = CLUB.slice(c.offset, c.offset+c.count).map(ent);
+    return obs({success:true, response:{items, retrievedAll: c.offset + c.count >= CLUB.length}}); }}
+};
+// Fake FUTNEXT: an element whose React fiber exposes a query client holding the live set list.
+setTimeout(() => {
+  const C = window.GalleryCatalog;
+  const byCat = {};
+  C.SETS.forEach(x => { (byCat[x.cat] = byCat[x.cat] || []).push({ id: x.id, name: x.name, requiredCards: x.size,
+    description: x.menOrWomen ? "Requires Men or Women players" : "",
+    images: x.req.split(",").map(r => ({ type: {c: "club", l: "league", r: "rarity", f: "foil", t: "tier"}[r[0]], id: parseInt(r.slice(1)) || 0 })),
+    grades: x.grades.map((t, i) => ({ threshold: t, rewards: i === 4 ? [{type: "event_token_1", value: x.sTokens}] : [] })) }); });
+  byCat["Rarities"].push({ id: 999, name: "Winter Wildcards", requiredCards: 6, description: "Requires Winter Wildcards Player Items to complete.",
+    images: [{ type: "rarity", id: 200 }], grades: [10, 1000, 20000, 40000, 60000].map(t => ({ threshold: t, rewards: [] })) });
+  const cats = Object.entries(byCat).map(([name, sets]) => ({ name, sets }));
+  const el = document.createElement("div"); el.className = "fn:flex"; el.textContent = "FUTNEXT";
+  const fnPlayers = [{ id: 400000, isFirstOwner: true }, { id: 400001, isFirstOwner: true }, { id: 400002, isFirstOwner: false }];
+  const client = { getQueryData: k => k[0] === "galleryCategories" ? cats : null,
+    getQueryCache: () => ({ getAll: () => [{ queryKey: ["galleryPlayers", 1], state: { data: fnPlayers } }] }) };
+  el["__reactFiber$test"] = { memoizedProps: {}, return: { memoizedProps: { client }, return: null } };
+  document.body.appendChild(el);
+}, 500);
+const TEAM_LIST = Object.entries(TEAMS).map(([id, t]) => ({ id: +id, name: t[0], league: t[1] }));
+var repositories = {Rarity: {get: rf => ({ levels: rf <= 1, getGuid: () => "" })}, TeamConfig: {getLinkedTeam: id => ({5001: "1", 5002: "5"})[id] || String(id), getTeams: () => TEAM_LIST, getLeagues: () => Object.keys(LEAGUES).map(id => ({ id: +id }))}, Item: {getStaticDataByDefId: id => names[id] ? {name: names[id]} : null, getStaticData: () => STATIC.map(id => ({id}))}};
+if (location.search.includes("loggedout")) setTimeout(() => {}, 0);
+// Stand-in EA image helpers (served by the test as small SVGs).
+var AssetLocationUtils = {
+  getPortraitImageUri: id => "/ea-sports-fc/ultimate-team/web-app/content/x/2027/fut/items/images/mobile/portraits/" + id + ".svg",
+  getBadgeImageUri: id => "/ea-sports-fc/ultimate-team/web-app/content/x/2027/fut/items/images/mobile/clubs/light/" + id + ".svg",
+  getFlagImageUri: id => "/ea-sports-fc/ultimate-team/web-app/content/x/2027/fut/items/images/mobile/flags/light/" + id + ".svg",
+  getLeagueImageUri: id => "/ea-sports-fc/ultimate-team/web-app/content/x/2027/fut/items/images/mobile/leagues/light/" + id + ".svg",
+  getShellUri: (size, lvl, rf, tier) => "/ea-sports-fc/ultimate-team/web-app/content/x/2027/fut/items/images/backgrounds/itemBGs/large/cards_bg_e_1_" + rf + "_" + tier + ".svg",
+};
+var UTLocalizationUtil = {
+  leagueIdToName: id => LEAGUES[id] || "*global.league" + id,
+  teamIdToAbbr15: id => (TEAMS[id] || ["*team" + id])[0],
+  nationIdToName: id => "Nation " + id,
+};
+if (location.search.includes("loggedout")) { services = undefined; repositories = undefined; UTLocalizationUtil = undefined; }
+</script>
+""" % dict(gallery=json.dumps(gallery_defs), static=json.dumps(static_ids), teams=json.dumps({k: v for k, v in TEAMS.items()}), leagues=json.dumps(LEAGUES), club=json.dumps(club_items))
+
+HTML = f"""<!doctype html><html><head><meta charset="utf-8"><script>{src('hook.js')}</script></head><body>
+<h1>Mock Web App</h1>{MOCK}
+<script>{src('tags.js')}</script><script>{src('catalog.js')}</script><script>{src('solver.js')}</script><script>{src('history.js')}</script><script>{src('viewer.js')}</script><script>{src('app.js')}</script>
+</body></html>"""
+
+BASE = "https://www.ea.com/ea-sports-fc/ultimate-team/web-app/"
+errors = []
+SVG = {
+  "portraits": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="34" r="22" fill="#c98f6a"/><path d="M12 100c4-30 22-40 38-40s34 10 38 40z" fill="#2c4a7a"/></svg>',
+  "clubs": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 46"><path d="M20 1 39 7v16c0 12-8 19-19 22C9 42 1 35 1 23V7z" fill="#d22" stroke="#fff" stroke-width="2"/></svg>',
+  "flags": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><rect width="60" height="40" fill="#fff"/><rect width="60" height="13" fill="#003"/><rect y="27" width="60" height="13" fill="#c00"/></svg>',
+  "leagues": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50"><circle cx="25" cy="25" r="23" fill="#3d195b"/><text x="25" y="31" font-size="16" text-anchor="middle" fill="#fff" font-family="sans-serif">LG</text></svg>',
+}
+def shell_svg(rf, tier):
+    cols = {"0_3": ("#f8e7a6", "#b48a2c"), "0_2": ("#f2f4f6", "#9aa4ad"), "0_1": ("#e4b48b", "#8a5a35"), "1_3": ("#f8e7a6", "#b48a2c")}
+    a, b = cols.get(f"{rf}_{tier}", ("#1d3d8f", "#0a1640") if rf != "3" else ("#2b2b2b", "#0c0c0c"))
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient></defs><path d="M36 1 70 6v80L36 99 2 86V6z" fill="url(#g)" stroke="#ffffff55"/></svg>'
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    ctx = b.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
+    pg = ctx.new_page()
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and errors.append(m.text))
+    def route(r):
+        u = r.request.url
+        if "/purchased/items" in u: return r.fulfill(json={"itemData": past_raw + loan_raw})
+        if "/transfermarket" in u: return r.fulfill(json={"auctionInfo": [{"itemData": x} for x in market_raw]})
+        if "/fut/items/images/" in u:
+            if "itemBGs" in u:
+                m = re.search(r"cards_bg_e_1_(\d+)_(\d+)", u)
+                return r.fulfill(body=shell_svg(m.group(1), m.group(2)), content_type="image/svg+xml")
+            for k, v in SVG.items():
+                if f"/{k}/" in u: return r.fulfill(body=v, content_type="image/svg+xml")
+        return r.fulfill(body=HTML, content_type="text/html")
+    pg.route("https://www.ea.com/**", route)
+    # Hosted set list on GitHub: the full list plus one new set defined only by club name.
+    hosted = json.loads((ROOT / "catalog" / "catalog.json").read_text())
+    hosted["updated"] = "2026-12-12"
+    hosted["sets"].append({"id": "new-liverpool-legends", "cat": "Premier League / Barclays WSL", "name": "Liverpool Legends", "size": 5,
+                           "req": "club:Liverpool", "grades": [10, 1000, 2000, 3000, 4000], "sTokens": 10, "menOrWomen": False})
+    ctx.route("https://raw.githubusercontent.com/**", lambda r: r.fulfill(json=hosted, headers={"Access-Control-Allow-Origin": "*"}))
+    pg.goto(BASE)
+    pg.wait_for_timeout(500)
+
+    pg.evaluate("""async () => {
+      await new Promise(res => { const x = new XMLHttpRequest(); x.open('GET', '/ut/game/fc27/purchased/items'); x.onload = res; x.send(); });
+      await fetch('/ut/game/fc27/transfermarket?type=player');
+    }""")
+    pg.wait_for_timeout(800)
+    n = pg.evaluate("GxHistory.all().then(a => a.length)")
+    assert n == 13, n
+    print("ok  network capture: 12 owned + 1 collected market card; loans and other market cards ignored")
+
+    # Open the Gallery viewer and sync everything from inside it.
+    pg.locator("#gx-host #fab").click()
+    v = pg.frame_locator("#gx-host iframe")
+    v.locator("text=Cards in Gallery history").wait_for()
+    v.locator("button[data-cmd=syncGallery]").first.click()
+    pg.wait_for_function("GxHistory.all().then(a => a.length).then(n => window.__n = n) && true", timeout=5000)
+    v.locator(".status:has-text('Gallery history synced')").wait_for(timeout=90000)
+    unique_club = len({c["definitionId"] for c in club_items})
+    total = pg.evaluate("GxHistory.all().then(a => a.length)")
+    assert total == 13 + unique_club + 8, total
+    print(f"ok  Sync (club + Gallery history) from the viewer: {total} cards in history")
+
+    v.locator(".tile.cat").first.wait_for()
+    pg.wait_for_function("localStorage.getItem('gx-live-v1') !== null", timeout=30000)
+    pg.wait_for_function("GxHistory.all().then(a => window.__fo = a.filter(c => ['400000','400001'].includes(c.id) && c.firstOwner && c.foKnown).length) && window.__fo === 2", timeout=30000)
+    fo2 = pg.evaluate("GxHistory.all().then(a => a.find(c => c.id === '400002'))")
+    assert not fo2["firstOwner"] and not fo2.get("foKnown"), fo2
+    print("ok  first-owner flags imported from FUTNEXT for 2 sold cards (a 'false' from FUTNEXT is not trusted)")
+    pg.wait_for_timeout(1500)
+    n_cats = v.locator(".tile.cat").count()
+    pg.wait_for_timeout(4000)  # background solving
+    pg.screenshot(path=str(ROOT / "test" / "shot_v_home.png"))
+    print(f"ok  home: {n_cats} categories; summary:", v.locator(".summary").inner_text().replace("\n", " "))
+
+    v.locator(".tile.cat:has-text('Rarities')").click()
+    v.locator(".tile.set:has-text('Winter Wildcards')").wait_for()
+    pg.wait_for_timeout(1500)
+    pg.screenshot(path=str(ROOT / "test" / "shot_v_cat.png"))
+    v.locator(".tile.set:has-text('Winter Wildcards')").click()
+    v.locator(".hero:has-text('Winter Wildcards')").wait_for()
+    assert v.locator(".fut").count() == 6
+    print("ok  new set from FUTNEXT opens with 6 cards; grade:", v.locator(".hero").inner_text().replace("\n", " ")[-40:])
+
+    v.locator("a[data-go=home]").first.click()
+    v.locator(".tile.cat:has-text('Premier League / Barclays WSL')").click()
+    assert v.locator(".tile.set").count() == 25, v.locator(".tile.set").count()
+    ll = v.locator(".tile.set:has-text('Liverpool Legends')").inner_text()
+    n_liv = pg.evaluate("GxHistory.all().then(a => a.filter(c => c.club === 9 && c.score > 0).length)")
+    assert "Ready to grade" in ll or f"{min(n_liv, 5)}/5" in ll, ll
+    assert pg.evaluate("JSON.parse(localStorage.getItem('gx-remote-v1')).updated") == "2026-12-12"
+    print(f"ok  hosted set list from GitHub: new set 'Liverpool Legends' (club:Liverpool) resolved by name, {n_liv} eligible cards")
+    v.locator(".tile.set:has-text('Arsenal')").first.click()
+    v.locator(".hero:has-text('Arsenal')").wait_for()
+    hero = v.locator(".hero").inner_text()
+    assert "men's or women's team" in hero, hero
+    n_cards = v.locator(".fut").count()
+    assert n_cards == 20, n_cards
+    pg.screenshot(path=str(ROOT / "test" / "shot_v_set.png"))
+    # tick, lock, exclude
+    v.locator(".fut input.chk").first.check()
+    assert "1 / 20" in v.locator(".summary").inner_text()
+    first = v.locator(".fut .nm").nth(1).inner_text()
+    v.locator(".fut").nth(1).locator("button[data-excl]").click()
+    names = v.locator(".fut .nm").all_inner_texts()
+    assert first not in names and len(names) == 20
+    print(f"ok  set page: 20 cards, tick counted, '{first}' excluded and replaced")
+
+    # Unknown first-owner status on a completable set -> user marks which are first-owner.
+    banner = v.locator(".note.scan")
+    assert banner.count() == 1 and "unknown first-owner status" in banner.inner_text(), "expected banner"
+    before_pts = int(re.search(r"([\d,]+) pts", v.locator(".hero").inner_text()).group(1).replace(",", ""))
+    v.locator("button[data-act=confirm]").click()
+    tiles = v.locator("#gx-modal .pk")
+    tiles.first.wait_for()
+    n_unknown = tiles.count()
+    first_ids = [tiles.nth(i).get_attribute("data-pick") for i in range(2)]
+    tiles.nth(0).click(); v.locator("#gx-modal .pk").nth(1).click()
+    assert v.locator("#gx-modal .pk.on").count() == 2
+    pg.screenshot(path=str(ROOT / "test" / "shot_v_confirm.png"))
+    v.locator("button[data-act=confirmsave]").click()
+    for _ in range(40):
+        st_ = pg.evaluate("ids => GxHistory.all().then(a => ({ fo: a.filter(c => ids.includes(c.id) && c.override && c.override.firstOwner === true).length, other: a.filter(c => c.override && 'firstOwner' in c.override && !ids.includes(c.id)).length }))", first_ids)
+        if st_["fo"] == 2: break
+        pg.wait_for_timeout(250)
+    assert st_["fo"] == 2 and st_["other"] == 0, st_
+    after_pts = int(re.search(r"([\d,]+) pts", v.locator(".hero").inner_text()).group(1).replace(",", ""))
+    print(f"ok  'Mark first owners': {n_unknown} unknown cards, 2 marked first-owner and saved for good; {before_pts:,} -> {after_pts:,} pts")
+    assert v.locator(".note.scan").count() == 0, "the rest count as not first-owner this session"
+    v.locator("button[data-cmd=close]").click(); pg.locator("#gx-host #fab").click()
+    v = pg.frame_locator("#gx-host iframe")
+    v.locator(".hero:has-text('Arsenal')").wait_for()
+    assert v.locator(".note.scan").count() == 0
+    print(f"ok  same session: the {n_unknown - 2} unticked cards stay 'not first-owner' (no banner, even after reopening)")
+    # New session (new tab): unticked cards are unknown again, first-owner marks are kept.
+    p2 = ctx.new_page(); p2.route("https://www.ea.com/**", route); p2.goto(BASE); p2.wait_for_timeout(600)
+    p2.locator("#gx-host #fab").click()
+    v2 = p2.frame_locator("#gx-host iframe")
+    v2.locator(".hero:has-text('Arsenal')").wait_for()
+    rb = v2.locator(".note.scan")
+    assert rb.count() == 1 and f"{n_unknown - 2} eligible card" in rb.inner_text(), rb.all_inner_texts()
+    v2.locator("button[data-act=confirm]").click()
+    listed = [e.get_attribute("data-pick") for e in v2.locator("#gx-modal .pk").element_handles()]
+    assert len(listed) == n_unknown - 2 and not set(first_ids) & set(listed)
+    p2.close()
+    print(f"ok  next session: the {n_unknown - 2} unticked cards are unknown again; the 2 first-owner cards are never asked again")
+
+    # A first-owner copy seen in the Web App (owners = 1) resolves an unknown card on its own.
+    flip = listed[0]
+    pg.evaluate("""async id => { window.__gxQueue.push({ owned: true, raw: { id: 99001, resourceId: +id, itemType: 'player', rating: 87, teamid: 1,
+      leagueId: 13, nation: 14, rareflag: 1, owners: 1, gradingScore: 5500, preferredPosition: 'ST', skillmoves: 3, weakfootabilitytypecode: 3 } });
+      window.dispatchEvent(new CustomEvent('gx-items')); }""", flip)
+    for _ in range(40):
+        c = pg.evaluate("id => GxHistory.all().then(a => a.find(c => c.id === id))", flip)
+        if c["firstOwner"] and c.get("foKnown"): break
+        pg.wait_for_timeout(250)
+    assert c["firstOwner"] and c.get("foKnown"), c
+    print("ok  a first-owner copy seen in the Web App resolves an unknown card automatically")
+
+    # Cards tab: an unknown card can be marked first-owner by hand, and unmarked again (back to unknown).
+    v.locator("[data-go=cards]").first.click()
+    btn = v.locator("button[data-fo]:has-text('this session')").first
+    cid = btn.get_attribute("data-fo")
+    btn.click()
+    assert v.locator(f"button[data-fo='{cid}']").inner_text() == "1st owner"
+    v.locator(f"button[data-fo='{cid}']").click()
+    assert v.locator(f"button[data-fo='{cid}']").inner_text() == "1st owner?"
+    pg.wait_for_timeout(400)
+    ov = pg.evaluate("id => GxHistory.all().then(a => (a.find(c => c.id === id).override || {}))", cid)
+    assert "firstOwner" not in ov, ov
+    print("ok  Cards tab: 'Not 1st owner (this session)' -> '1st owner' -> back to '1st owner?' (nothing saved)")
+    v.locator("[data-go=home]").first.click()
+    v.locator(".tile.cat:has-text('Premier League / Barclays WSL')").click()
+    v.locator(".tile.set:has-text('Arsenal')").first.click()
+    v.locator(".hero:has-text('Arsenal')").wait_for()
+
+    # Download the viewer and open it as a plain file (no Web App, no EA).
+    v.locator("button[data-menu]").click()
+    with pg.expect_download() as d:
+        v.locator("button[data-cmd=download]").click()
+    assert d.value.suggested_filename.startswith("FC27 Gallery") and d.value.suggested_filename.endswith(".html"), d.value.suggested_filename
+    path = "/tmp/" + d.value.suggested_filename
+    d.value.save_as(path)
+    off = ctx.new_page()
+    off.on("pageerror", lambda e: errors.append("offline: " + str(e)))
+    off.set_viewport_size({"width": 390, "height": 844})
+    off.goto(pathlib.Path(path).as_uri())
+    off.locator(".tile.cat").first.wait_for()
+    assert "Saved" in off.locator("header").inner_text()
+    off.locator(".tile.cat:has-text('Premier League / Barclays WSL')").click()
+    off.locator(".tile.set:has-text('Arsenal')").first.click()
+    off.locator(".hero:has-text('Arsenal')").wait_for()
+    assert off.locator(".fut").count() == 20
+    off.screenshot(path=str(ROOT / "test" / "shot_v_offline_phone.png"))
+    print(f"ok  downloaded file ({os.path.getsize(path)//1024} KB) works on its own: browse + solve, phone-sized")
+    off.close()
+
+    # Logged out of the Web App: the viewer still opens from saved history.
+    v.locator("button[data-cmd=close]").click()
+    pg.goto(BASE + "?loggedout=1")
+    pg.wait_for_timeout(600)
+    pg.locator("#gx-host #fab").click()
+    v = pg.frame_locator("#gx-host iframe")
+    v.locator(".hero:has-text('Arsenal')").wait_for()  # reopens where you left off
+    assert v.locator(".fut").count() == 20 and "Club" in v.locator(".cards").inner_text()
+    v.locator("a[data-go=home]").first.click()
+    v.locator(".tile.cat").first.wait_for()
+    print("ok  logged out: viewer reopens where you left off, from saved history with names")
+    b.close()
+
+if errors:
+    print("PAGE ERRORS:", errors); sys.exit(1)
+print("ok  no page errors")

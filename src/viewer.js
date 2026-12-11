@@ -1,0 +1,470 @@
+// Game-style Gallery viewer. Builds one self-contained HTML page (data + solver + UI) that runs
+// full-screen inside the Web App, or as a downloaded file after your Web App login expires.
+(function (root) {
+  const CSS = `
+:root{--bg:#070c14;--bg2:#0d1522;--panel:#111c2b;--panel2:#16243a;--line:#22324a;--fg:#eef3f8;--mut:#8b9bb0;--acc:#22e3c3;--acc2:#7c5cff;
+--S:#ffd25a;--A:#5ee38f;--B:#4fb4ff;--C:#b58cff;--D:#9aa7b6}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:radial-gradient(1200px 600px at 80% -10%,#15305a55,transparent),radial-gradient(900px 500px at -10% 110%,#2a175a44,transparent),var(--bg);
+color:var(--fg);font:14px/1.4 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+.app{display:flex;flex-direction:column;height:100%}
+header{display:flex;align-items:center;gap:14px;padding:12px 22px;background:linear-gradient(180deg,#0b1424,#08101b);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.logo{font-weight:900;letter-spacing:.18em;font-size:18px;background:linear-gradient(90deg,var(--acc),#8af7ff);-webkit-background-clip:text;background-clip:text;color:transparent;cursor:pointer}
+.crumbs{display:flex;gap:6px;align-items:center;color:var(--mut);font-size:13px;flex-wrap:wrap}.crumbs a{color:var(--fg);cursor:pointer;text-decoration:none}.crumbs a:hover{color:var(--acc)}
+.spacer{flex:1}
+.search{background:var(--panel);border:1px solid var(--line);color:var(--fg);border-radius:20px;padding:7px 14px;width:220px;font:inherit}
+.search:focus{outline:none;border-color:var(--acc)}
+.btn{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 12px;font-size:13px;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--acc)}.btn.pri{background:linear-gradient(180deg,#22e3c3,#14b59b);color:#04201b;border-color:transparent}
+.btn:disabled{opacity:.45;cursor:default}
+.tabs{display:flex;gap:4px;background:var(--panel);border-radius:9px;padding:3px}
+.tabs button{background:none;border:0;padding:6px 12px;border-radius:7px;font-size:13px;font-weight:600;color:var(--mut)}
+.tabs button.on{background:var(--panel2);color:var(--fg)}
+.status{padding:6px 22px;font-size:12px;color:var(--mut);border-bottom:1px solid var(--line);background:#09111c;min-height:28px;display:flex;gap:10px;align-items:center}
+.status .dot{width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 8px var(--acc);animation:p 1s infinite alternate}@keyframes p{to{opacity:.3}}
+main{flex:1;overflow:auto;padding:22px}
+.wrap{max-width:1280px;margin:0 auto}
+h1{font-size:24px;margin:0 0 4px;font-weight:800}h2{font-size:17px;margin:22px 0 10px}
+.mut{color:var(--mut)}.small{font-size:12px}
+.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:14px 0 22px}
+.stat{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.stat b{display:block;font-size:22px;margin-top:2px}
+.grid{display:grid;gap:14px}
+.cats{grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.tile{position:relative;background:linear-gradient(165deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;transition:transform .12s,border-color .12s;overflow:hidden}
+.tile:hover{transform:translateY(-2px);border-color:var(--acc)}
+.tile .icons{display:flex;gap:6px;height:46px;align-items:center;margin-bottom:10px}.tile .icons img{height:42px;max-width:56px;object-fit:contain}
+.tile .name{font-weight:800;font-size:15px}
+.bar{height:6px;background:#0a1220;border-radius:4px;overflow:hidden;margin:8px 0 6px}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),#8af7ff);border-radius:4px}
+.dist{display:flex;gap:5px;flex-wrap:wrap}.dist span{font-size:11px;font-weight:800;border-radius:5px;padding:1px 6px;background:#0a1220}
+.gS{color:var(--S)}.gA{color:var(--A)}.gB{color:var(--B)}.gC{color:var(--C)}.gD{color:var(--D)}
+.sets{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.set .icons img{height:52px}
+.gbadge{position:absolute;top:12px;right:12px;min-width:34px;height:34px;padding:0 8px;border-radius:9px;display:grid;place-items:center;font-weight:900;font-size:17px;background:#0a1220;border:1px solid var(--line)}
+.gbadge.S{background:linear-gradient(160deg,#ffe08a,#e0a91f);color:#3b2700;border:0}.gbadge.A{color:var(--A)}.gbadge.B{color:var(--B)}.gbadge.C{color:var(--C)}.gbadge.D{color:var(--D)}
+.gbadge.wait{font-size:12px;color:var(--mut)}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;border-radius:20px;padding:2px 8px;background:#0a1220;border:1px solid var(--line);white-space:nowrap}
+.chip.ok{color:var(--acc);border-color:#1b5f57}.chip.tok{color:var(--S);border-color:#5e4a12}
+.hero{display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.hero .icons img{height:76px;max-width:96px;object-fit:contain}
+.ladder{margin:18px 0 6px}
+.ladder .track{position:relative;display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.ladder .seg{height:12px;background:#0a1220;border-radius:6px;overflow:hidden;position:relative}.ladder .seg i{position:absolute;inset:0;width:0;background:linear-gradient(90deg,var(--acc),#8af7ff)}
+.ladder .labels{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:6px;font-size:12px}
+.ladder .labels div{display:flex;gap:6px;align-items:baseline}.ladder .labels b{font-size:14px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.tag{font-size:12px;border-radius:8px;padding:5px 9px;background:var(--panel);border:1px solid var(--line)}
+.tag b{color:var(--acc)}.tag.off{opacity:.5}.tag .nx{color:var(--mut);font-size:11px;margin-left:4px}
+.cards{grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:18px 12px;margin-top:10px}
+.fut{display:flex;flex-direction:column;align-items:center;gap:5px;position:relative}
+.fut .chk{position:absolute;top:2px;right:8px;z-index:3;width:24px;height:24px;accent-color:var(--acc);cursor:pointer}
+.shell{position:relative;width:132px;aspect-ratio:.72;background:center/contain no-repeat;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7);container-type:inline-size;filter:drop-shadow(0 6px 10px rgba(0,0,0,.45))}
+.shell.noart{background:linear-gradient(160deg,#3a4c66,#162131);border-radius:14px;clip-path:polygon(50% 0,100% 7%,100% 88%,50% 100%,0 88%,0 7%)}
+.shell.noart.gold{background:linear-gradient(160deg,#f6e3a0,#b38b33)}.shell.noart.silver{background:linear-gradient(160deg,#eef1f4,#97a2ac)}.shell.noart.bronze{background:linear-gradient(160deg,#e0b088,#8a5a35)}
+.shell.dark{color:#2a2112;text-shadow:none}
+.shell .ovr{position:absolute;left:17%;top:15%;font-weight:900;font-size:22cqi;line-height:1}
+.shell .pos{position:absolute;left:18%;top:33%;font-size:9cqi;font-weight:800}
+.shell .face{position:absolute;right:8%;top:11%;width:64%}
+.shell .nm{position:absolute;left:6%;right:6%;top:60%;text-align:center;font-weight:900;font-size:10.5cqi;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shell .gs{position:absolute;left:0;right:0;top:71%;text-align:center;font-size:8.5cqi;font-weight:700;opacity:.95}
+.shell .ic{position:absolute;left:0;right:0;top:82%;display:flex;justify-content:center;gap:7%}.shell .ic img{height:10cqi}
+.shell.holo::after{content:"";position:absolute;inset:3% 6%;border-radius:12px;mix-blend-mode:color-dodge;opacity:.6;pointer-events:none;
+background:linear-gradient(115deg,transparent 20%,rgba(255,0,180,.55) 35%,rgba(0,220,255,.55) 50%,rgba(255,240,0,.55) 65%,transparent 80%);background-size:250% 250%;animation:h 3.5s linear infinite}
+@keyframes h{from{background-position:100% 0}to{background-position:-150% 0}}
+.fut .pills{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;min-height:18px}
+.pill{font-size:10px;font-weight:700;border-radius:9px;padding:1px 7px;white-space:nowrap}
+.pill.fo{background:#2b1d3d;color:#c9a6ff}.pill.unk{background:#24303f;color:#9fb0c4}button.pill{border:0;cursor:pointer}.pill.club{background:#103528;color:#7fe0b0}.pill.past{background:#3a2d12;color:#f2c46d}.pill.holo{background:#0f2a3a;color:#8fd3ff}
+.fut .acts{display:flex;gap:4px}.fut .acts button{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:11px}
+.fut .acts button.on{background:var(--acc);color:#04201b;border-color:transparent}
+.fut.done .shell{opacity:.35;filter:grayscale(1)}.fut.locked .shell{outline:2px solid var(--acc);outline-offset:3px;border-radius:14px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.note{background:#2a2108;border:1px solid #5e4a12;color:#f2d38a;border-radius:10px;padding:10px 12px;margin:12px 0}
+.empty{color:var(--mut);padding:30px 0;text-align:center}
+.note.good{background:#0f2c24;border-color:#1b6b58;color:#9ff0d6}.note.scan{background:#14243a;border-color:#2b4a72;color:#d7e6f7}
+#gx-modal{position:fixed;inset:0;z-index:50;display:grid;place-items:center}
+#gx-modal .mback{position:absolute;inset:0;background:rgba(2,6,12,.72)}
+#gx-modal .mbox{position:relative;width:min(860px,94vw);max-height:88vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 22px}
+.fld{display:flex;flex-direction:column;gap:5px;margin-top:12px;font-size:12px;color:var(--mut)}
+.fld input{background:var(--bg2);border:1px solid var(--line);border-radius:8px;color:var(--fg);padding:9px 11px;font:inherit}
+.pick{grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:14px 10px}
+.pk{display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;border-radius:14px;padding:6px 2px;border:2px solid transparent}
+.pk .shell{width:116px}.pk.on{border-color:#a57cff;background:#1d1530}.pk:not(.on) .shell{opacity:.8}
+.bar i.indet{width:40%;animation:ind 1.1s ease-in-out infinite alternate}@keyframes ind{from{margin-left:0}to{margin-left:60%}}
+.menu{position:relative}.menu .pop{position:absolute;right:0;top:110%;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:6px;display:none;z-index:10;min-width:200px}
+.menu.open .pop{display:block}.menu .pop button{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 10px;border-radius:6px}.menu .pop button:hover{background:var(--panel)}
+@media(max-width:700px){header{padding:10px 12px}main{padding:14px}.search{width:100%;order:9}.shell{width:118px}.cards{grid-template-columns:repeat(auto-fill,minmax(122px,1fr))}}
+`;
+
+  // The viewer app. Runs inside the generated page; `D` is the embedded data.
+  function app() {
+    const D = JSON.parse(document.getElementById("gx-data").textContent);
+    const G = ["D", "C", "B", "A", "S"];
+    const embedded = window.parent !== window;
+    const STATE_KEY = "gx-viewer-state-v1";
+    let st = {};
+    try { st = JSON.parse(localStorage.getItem(STATE_KEY) || "{}"); } catch (_) {}
+    st.locks = st.locks || {}; st.excl = st.excl || {}; st.ticks = st.ticks || {}; st.over = st.over || {};
+    for (const k in D.conf || {}) {
+      if (!st.locks[k] && D.conf[k].locked && D.conf[k].locked.length) st.locks[k] = D.conf[k].locked.slice();
+      if (!st.excl[k] && D.conf[k].excluded && D.conf[k].excluded.length) st.excl[k] = D.conf[k].excluded.slice();
+    }
+    const save = () => { try { localStorage.setItem(STATE_KEY, JSON.stringify(st)); } catch (_) {} };
+
+    // ---- data ----
+    const P = D.prefix || "";
+    const url = s => (s ? (/^(https?:|data:)/.test(s) ? s : P + s) : "");
+    const cards = D.cards.map(a => {
+      const c = { id: a[0], name: a[1], rating: a[2], score: a[3], league: a[4], club: a[5], nation: a[6], rareflag: a[7], pos: a[8],
+        positions: a[9] ? a[9].split(",") : [], sm: a[10], wf: a[11], firstOwner: !!(a[12] & 1), holo: !!(a[12] & 2), inClub: !!(a[12] & 4), foKnown: !!(a[12] & 8),
+        assetId: a[13], tier: { g: "gold", s: "silver", b: "bronze" }[a[14]], art: { p: url(a[15]), b: url(a[16]), f: url(a[17]), s: url(a[18]) } };
+      c.playerId = c.assetId;
+      c.foRaw = c.firstOwner; c.foKnownRaw = c.foKnown;
+      return c;
+    });
+    // Cards whose first-owner status EA doesn't report (they left your club before a sync).
+    // Inside the Web App the extension's saved marks are the source of truth; a saved copy keeps its own.
+    if (embedded) for (const id in st.over) { delete st.over[id].firstOwner; delete st.over[id].foAt; }
+    // "Not first-owner" answers last only for this session (this browser tab); next time they're unknown again.
+    const SESSION_KEY = "gx-notfo-session";
+    const sessionNo = new Set((() => { try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || "[]"); } catch (_) { return []; } })());
+    const saveSession = () => { try { sessionStorage.setItem(SESSION_KEY, JSON.stringify([...sessionNo])); } catch (_) {} };
+    function applyOverrides() {
+      cards.forEach(c => {
+        const o = st.over[c.id];
+        c.sessionNo = false;
+        if (o && o.firstOwner === true) { c.firstOwner = true; c.foKnown = true; }
+        else {
+          c.firstOwner = c.foRaw; c.foKnown = c.foKnownRaw;
+          if (!c.foKnown && sessionNo.has(c.id)) { c.foKnown = true; c.sessionNo = true; }
+        }
+      });
+    }
+    applyOverrides();
+    const unknownFO = cards.filter(c => !c.foKnown).length;
+    const byId = new Map(cards.map(c => [c.id, c]));
+    const sets = D.sets.map(s => Object.assign({}, s, { pool: s.el.map(i => cards[i]).filter(c => c.score > 0) }));
+    const cats = D.cats;
+    const tags = (D.tagDefs && GalleryTags.fromFutnext(D.tagDefs).length >= 15) ? GalleryTags.fromFutnext(D.tagDefs) : GalleryTags.TAGS;
+    const fmt = n => Math.round(n).toLocaleString();
+    const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+    const gradeIdx = (grades, total) => { let g = -1; grades.forEach((t, i) => { if (total >= t) g = i; }); return g; };
+
+    // ---- solving (lazy, cached) ----
+    const res = {}; // set key -> { r, full }
+    function solve(s, full) {
+      const have = res[s.k];
+      if (have && (have.full || !full)) return have.r;
+      const size = Math.min(s.size, s.pool.length);
+      const r = size > 0 ? GallerySolver.solve(s.pool, size, { tags, timeMs: full ? 900 : 60, lockedIds: st.locks[s.k] || [], excludedIds: st.excl[s.k] || [] }) : null;
+      res[s.k] = { r: r && r.ok ? r : null, full };
+      return res[s.k].r;
+    }
+    const queue = sets.filter(s => s.pool.length > 0).map(s => s.k);
+    let bgTimer = null;
+    function background() {
+      clearTimeout(bgTimer);
+      const t0 = performance.now();
+      while (queue.length && performance.now() - t0 < 120) {
+        const k = queue.shift(); const s = sets.find(x => x.k === k);
+        if (s && !res[s.k]) solve(s, false);
+      }
+      refreshLive();
+      if (queue.length) bgTimer = setTimeout(background, 30);
+    }
+    function prioritize(list) { list.forEach(s => { const i = queue.indexOf(s.k); if (i > 0) { queue.splice(i, 1); queue.unshift(s.k); } }); }
+
+    function setInfo(s) {
+      const r = res[s.k] && res[s.k].r;
+      const complete = s.pool.length >= s.size;
+      const gi = r && complete ? gradeIdx(s.grades, r.total) : -1;
+      return { r, complete, gi, solved: !!res[s.k] || s.pool.length === 0 };
+    }
+
+    // ---- routing ----
+    let route = (() => { try { return JSON.parse(localStorage.getItem("gx-viewer-route") || "null"); } catch (_) { return null; } })() || { v: "home" };
+    let q = "";
+    function go(r) { route = r; try { localStorage.setItem("gx-viewer-route", JSON.stringify(r)); } catch (_) {} render(); document.querySelector("main").scrollTop = 0; }
+
+    // ---- rendering helpers ----
+    const icons = list => list.filter(Boolean).slice(0, 3).map(u => `<img src="${esc(url(u))}" alt="" loading="lazy" onerror="this.remove()">`).join("");
+    function cardHTML(c, s) {
+      const a = c.art, dark = c.rareflag <= 1;
+      const lk = s && (st.locks[s.k] || []).includes(c.id), done = s && st.ticks[s.k + ":" + c.id];
+      return `<div class="fut${lk ? " locked" : ""}${done ? " done" : ""}" data-id="${esc(c.id)}">
+        ${s ? `<input type="checkbox" class="chk" title="Added in-game" data-tick="${esc(c.id)}" ${done ? "checked" : ""}>` : ""}
+        <div class="shell${a.s ? "" : " noart " + (c.tier || "")}${dark ? " dark" : ""}${c.holo ? " holo" : ""}"${a.s ? ` style="background-image:url('${esc(a.s)}')"` : ""} title="${esc(c.name)}">
+          <div class="ovr">${c.rating}</div><div class="pos">${esc(c.pos || "")}</div>
+          ${a.p ? `<img class="face" src="${esc(a.p)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ""}
+          <div class="nm">${esc(c.name)}</div><div class="gs">${fmt(c.score)} pts</div>
+          <div class="ic">${a.f ? `<img src="${esc(a.f)}" alt="" onerror="this.remove()">` : ""}${a.b ? `<img src="${esc(a.b)}" alt="" onerror="this.remove()">` : ""}</div>
+        </div>
+        <div class="pills">${!s ? `<button class="pill ${c.firstOwner ? "fo" : "unk"}" data-fo="${esc(c.id)}" title="${c.firstOwner && !(st.over[c.id] && st.over[c.id].firstOwner) ? "First-owner according to the game" : "Click to change"}">${c.firstOwner ? "1st owner" : c.sessionNo ? "Not 1st owner (this session)" : c.foKnown ? "Not 1st owner" : "1st owner?"}</button>` : c.firstOwner ? `<span class="pill fo">1st owner${c.foKnown ? "" : "?"}</span>` : !c.foKnown ? '<span class="pill unk">1st owner?</span>' : ""}${c.holo ? '<span class="pill holo">Holo</span>' : ""}${c.inClub ? '<span class="pill club">In club</span>' : '<span class="pill past">Gallery only</span>'}</div>
+        ${s ? `<div class="acts"><button data-lock="${esc(c.id)}" class="${lk ? "on" : ""}">${lk ? "Locked" : "Lock"}</button><button data-excl="${esc(c.id)}">Exclude</button></div>` : ""}
+      </div>`;
+    }
+    function gbadge(s) {
+      const i = setInfo(s);
+      if (s.pool.length === 0) return "";
+      if (!i.solved) return `<div class="gbadge wait">\u2026</div>`;
+      if (!i.complete) return `<div class="gbadge wait">${s.pool.length}/${s.size}</div>`;
+      return `<div class="gbadge ${i.gi >= 0 ? G[i.gi] : ""}">${i.gi >= 0 ? G[i.gi] : "\u2013"}</div>`;
+    }
+    function setTile(s) {
+      const i = setInfo(s), have = Math.min(s.pool.length, s.size);
+      return `<div class="tile set" data-set="${esc(s.k)}" data-solved="${i.solved ? 1 : 0}">${gbadge(s)}
+        <div class="icons">${icons([s.icon])}</div>
+        <div class="name">${esc(s.name)}</div>
+        <div class="bar"><i style="width:${(100 * have / s.size).toFixed(1)}%"></i></div>
+        <div class="row small"><span class="mut">${i.complete ? "Ready to grade" : `${have}/${s.size} cards`}</span><span class="spacer"></span>
+        ${i.r && i.complete ? `<span>${fmt(i.r.total)}</span>` : ""}${s.sTokens ? `<span class="chip tok">S \u00b7 ${s.sTokens}</span>` : ""}</div></div>`;
+    }
+    function totals(list) {
+      let ready = 0, Sn = 0, tok = 0; const dist = [0, 0, 0, 0, 0];
+      list.forEach(s => { const i = setInfo(s); if (i.complete && s.size) { ready++; if (i.gi >= 0) dist[i.gi]++; if (i.gi === 4) { Sn++; tok += s.sTokens || 0; } } });
+      return { ready, Sn, tok, dist };
+    }
+
+    // ---- pages ----
+    function pageHome() {
+      const t = totals(sets);
+      const matches = q ? sets.filter(s => s.name.toLowerCase().includes(q)) : null;
+      return `<div class="wrap"><h1>Gallery</h1><div class="mut">Your best possible grade for every set, from every card you've owned.</div>
+      <div class="summary">
+        <div class="stat"><span class="mut small">Cards in Gallery history</span><b>${fmt(cards.length)}</b></div>
+        <div class="stat"><span class="mut small">Sets ready to grade</span><b data-live="ready">${t.ready} / ${sets.length}</b></div>
+        <div class="stat"><span class="mut small">Sets at S</span><b class="gS" data-live="S">${t.Sn}</b></div>
+        <div class="stat"><span class="mut small">Tokens from S grades</span><b data-live="tok">${fmt(t.tok)}</b></div>
+      </div>
+      ${matches ? `<h2>Sets matching \u201c${esc(q)}\u201d</h2>${matches.length ? `<div class="grid sets">${matches.map(setTile).join("")}</div>` : `<div class="empty">No sets match.</div>`}` :
+      `<div class="grid cats">${cats.map(c => {
+        const list = sets.filter(s => s.cat === c.name), ct = totals(list);
+        return `<div class="tile cat" data-cat="${esc(c.name)}"><div class="icons">${icons(c.icons)}</div>
+          <div class="name">${esc(c.name)}</div>
+          <div class="bar"><i style="width:${(100 * ct.ready / Math.max(1, list.length)).toFixed(1)}%"></i></div>
+          <div class="row small"><span class="mut">${ct.ready}/${list.length} ready</span><span class="spacer"></span>
+          <span class="dist">${[4, 3, 2, 1, 0].filter(g => ct.dist[g]).map(g => `<span class="g${G[g]}">${ct.dist[g]} ${G[g]}</span>`).join("")}</span></div></div>`;
+      }).join("")}</div>`}</div>`;
+    }
+    function pageCat(name) {
+      const list = sets.filter(s => s.cat === name);
+      prioritize(list);
+      const ct = totals(list);
+      return `<div class="wrap"><h1>${esc(name)}</h1><div class="mut">${ct.ready} of ${list.length} sets ready to grade \u00b7 ${ct.Sn} at S</div>
+        <div class="grid sets" style="margin-top:16px">${list.map(setTile).join("")}</div></div>`;
+    }
+    function requirement(s) {
+      if (s.req[0] === "c") return `${s.size} ${s.name} players${s.mw ? " (men's or women's team)" : ""}`;
+      if (s.req[0] === "l") return `${s.size} ${s.name} players`;
+      const R = { 127: "Ones to Watch, Destined for Glory or Future Stars", 128: "POTM", 99: "Team of the Week", 102: "Heroes", 113: "Holographic", 114: "Squad Foundations", 116: "Bronze, Silver or Gold", 181: "Ultimate Scream", 198: "Hall of FUT", 197: "Icon", 256: "Barclaysmen" };
+      return `${s.size} ${R[s.id] || s.name} players`;
+    }
+    function pageSet(k) {
+      const s = sets.find(x => x.k === k);
+      if (!s) return `<div class="empty">Set not found.</div>`;
+      const r = solve(s, true);
+      const complete = s.pool.length >= s.size;
+      const gi = r && complete ? gradeIdx(s.grades, r.total) : -1;
+      const next = gi < 4 ? s.grades[gi + 1] : null;
+      const fill = i => { if (!r) return 0; const lo = i === 0 ? 0 : s.grades[i - 1], hi = s.grades[i]; return Math.max(0, Math.min(1, (r.total - lo) / Math.max(1, hi - lo))); };
+      const ticks = r ? r.cards.filter(c => st.ticks[s.k + ":" + c.id]).length : 0;
+      const tagsHtml = r ? r.tags.filter(t => t.pct > 0 || t.nextAt).sort((a, b) => b.bonus - a.bonus).map(t =>
+        `<span class="tag${t.counted ? "" : " off"}">${esc(t.label)} ${t.pct ? `<b>+${t.pct}%</b> ${t.counted ? "+" + fmt(t.bonus) : "(not counted)"}` : ""}<span class="nx">${t.count} card${t.count === 1 ? "" : "s"}${t.nextAt ? ` \u00b7 ${t.nextAt} \u2192 ${t.nextPct}%` : ""}</span></span>`).join("") : "";
+      return `<div class="wrap">
+        <div class="hero"><div class="icons">${icons([s.icon])}</div>
+          <div style="flex:1;min-width:220px"><h1>${esc(s.name)}</h1><div class="mut">${esc(s.cat)} \u00b7 Requires ${esc(requirement(s))}</div>
+          <div class="row" style="margin-top:8px">${complete ? '<span class="chip ok">Ready to grade</span>' : `<span class="chip">${s.pool.length}/${s.size} cards \u00b7 ${s.size - s.pool.length} more needed</span>`}
+          ${s.sTokens ? `<span class="chip tok">S grade pays ${s.sTokens} tokens</span>` : ""}</div></div>
+          ${r ? `<div style="text-align:right"><div class="mut small">${complete ? "Best grade" : "Score so far"}</div><div style="font-size:40px;font-weight:900" class="${gi >= 0 ? "g" + G[gi] : ""}">${complete ? (gi >= 0 ? G[gi] : "\u2013") : ""}</div><div style="font-weight:800">${fmt(r.total)} pts</div></div>` : ""}
+        </div>
+        ${confirmBanner(s, r, complete)}
+        ${!complete ? `<div class="note">You need ${s.size - s.pool.length} more eligible card${s.size - s.pool.length === 1 ? "" : "s"} before this set can be graded. These are the best cards you have for it so far.</div>` : ""}
+        ${r ? `<div class="ladder"><div class="track">${s.grades.map((t, i) => `<div class="seg"><i style="width:${(fill(i) * 100).toFixed(1)}%"></i></div>`).join("")}</div>
+          <div class="labels">${s.grades.map((t, i) => `<div><b class="g${G[i]}">${G[i]}</b><span class="mut">${fmt(t)}</span></div>`).join("")}</div></div>
+          <div class="mut small">${complete && next ? `${G[gi + 1]} needs ${fmt(next)} \u00b7 ${fmt(next - r.total)} to go` : complete ? "Top grade reached" : ""}</div>
+        <div class="summary">
+          <div class="stat"><span class="mut small">Base score</span><b>${fmt(r.base)}</b></div>
+          <div class="stat"><span class="mut small">Tag bonus (top 10)</span><b>${fmt(r.bonus)}</b></div>
+          <div class="stat"><span class="mut small">vs. highest-score pick</span><b style="color:var(--acc)">${r.total - r.autocompleteTotal >= 0 ? "+" : ""}${fmt(r.total - r.autocompleteTotal)}</b></div>
+          <div class="stat"><span class="mut small">Added in-game</span><b>${ticks} / ${r.cards.length}</b></div>
+        </div>
+        <h2>Bonuses</h2><div class="tags">${tagsHtml || '<span class="mut">None</span>'}</div>
+        <div class="row" style="margin-top:18px"><h2 style="margin:0">Cards to add</h2><span class="spacer"></span>
+          <button class="btn" data-act="resolve">Re-solve</button>
+          ${(st.excl[s.k] || []).length ? `<button class="btn" data-act="clearexcl">Clear ${st.excl[s.k].length} excluded</button>` : ""}
+          ${ticks ? `<button class="btn" data-act="clearticks">Clear ticks</button>` : ""}</div>
+        <div class="mut small" style="margin-top:4px">Tick a card once you've added it in-game. Lock keeps a card in, Exclude keeps it out.</div>
+        <div class="grid cards">${r.cards.map(c => cardHTML(c, s)).join("")}</div>` : `<div class="empty">You don't have any eligible cards for this set yet.</div>`}
+      </div>`;
+    }
+    function pageCards() {
+      const list = cards.filter(c => !q || c.name.toLowerCase().includes(q)).sort((a, b) => b.score - a.score);
+      return `<div class="wrap"><h1>Your cards</h1><div class="mut">${fmt(cards.length)} cards in your Gallery history${q ? ` \u00b7 ${list.length} match` : ""}. Showing the top ${Math.min(list.length, 240)} by Gallery score. Click a card's first-owner label to change it.</div>
+        ${unknownFO ? `<div class="note">${unknownFO} card${unknownFO === 1 ? "" : "s"} left your club before the extension could see who packed them (\u201c1st owner?\u201d). In-game, first-owner cards show a small triangle badge.
+          Mark the first-owner ones from a set's page (\u201cMark first owners\u201d), or click a card's label here.</div>` : ""}
+        <div class="grid cards">${list.slice(0, 240).map(c => cardHTML(c, null)).join("")}</div></div>`;
+    }
+
+    // ---- confirming first owners: the user marks which unknown cards are first-owner ----
+    const names = D.names || { n: {}, c: {} };
+    let confirm = null; // { setKey, picked:Set, showAll }
+    function unknownFor(s) {
+      const lineup = new Set(res[s.k] && res[s.k].r ? res[s.k].r.cards.map(c => c.id) : []);
+      return s.pool.filter(c => !c.foKnown)
+        .map(c => ({ c, inLineup: lineup.has(c.id) }))
+        .sort((a, b) => (b.inLineup ? 1 : 0) - (a.inLineup ? 1 : 0) || b.c.score - a.c.score);
+    }
+    function confirmBanner(s, r, complete) {
+      if (!complete) return "";
+      const unknown = unknownFor(s);
+      if (!unknown.length) return "";
+      const inLineup = unknown.filter(u => u.inLineup).length;
+      return `<div class="note scan"><b>${unknown.length} eligible card${unknown.length === 1 ? "" : "s"} for this set ${unknown.length === 1 ? "has" : "have"} an unknown first-owner status</b>${inLineup ? ` (${inLineup} in the lineup below)` : ""}. They left your club before the extension could see who packed them, so they're counted without the First Owner bonus.
+        <div style="margin-top:6px">Check them in the game's Gallery (first-owner cards show a small triangle with a 1) and mark the ones that are. The rest count as not first-owner for this session.</div>
+        <div class="row" style="margin-top:10px"><button class="btn pri" data-act="confirm">Mark first owners</button></div></div>`;
+    }
+    function modal(html) {
+      let m = document.getElementById("gx-modal");
+      if (!html) { if (m) m.remove(); return; }
+      if (!m) { m = document.createElement("div"); m.id = "gx-modal"; document.body.appendChild(m); }
+      const keep = m.querySelector(".mbox") ? m.querySelector(".mbox").scrollTop : 0;
+      m.innerHTML = `<div class="mback" data-act="mclose"></div><div class="mbox">${html}</div>`;
+      m.querySelector(".mbox").scrollTop = keep;
+    }
+    function showConfirm(s) {
+      const list = unknownFor(s);
+      const LIMIT = 60;
+      const shown = confirm.showAll ? list : list.slice(0, LIMIT);
+      const n = confirm.picked.size;
+      modal(`<h2 style="margin-top:0">${esc(s.name)}: which of these are first-owner?</h2>
+        <div class="mut small">Tap every card that shows the first-owner badge in-game (a small triangle with a 1). First-owner cards are saved for good. Cards you leave unticked count as not first-owner for this session only; next time they're unknown again. ${list.some(u => u.inLineup) ? "Cards in the suggested lineup are listed first." : "Highest-scoring cards are listed first."}</div>
+        <div class="grid cards pick">${shown.map(({ c, inLineup }) => `<div class="pk${confirm.picked.has(c.id) ? " on" : ""}" data-pick="${esc(c.id)}">
+            ${pickTile(c)}<div class="pills">${inLineup ? '<span class="pill club">In lineup</span>' : ""}<span class="pill ${confirm.picked.has(c.id) ? "fo" : "unk"}">${confirm.picked.has(c.id) ? "1st owner" : "Not 1st owner"}</span></div></div>`).join("")}</div>
+        ${list.length > shown.length ? `<div class="row" style="justify-content:center;margin-top:10px"><button class="btn" data-act="showall">Show all ${list.length} cards</button></div>` : ""}
+        <div class="row" style="margin-top:14px;position:sticky;bottom:-20px;background:var(--panel);padding:10px 0">
+          <span class="mut small">${n} first-owner \u00b7 ${shown.length - n} not (for this session)</span><span class="spacer"></span>
+          <button class="btn" data-act="mclose">Cancel</button><button class="btn pri" data-act="confirmsave">Save</button></div>`);
+    }
+    function pickTile(c) {
+      const a = c.art, dark = c.rareflag <= 1;
+      return `<div class="shell${a.s ? "" : " noart " + (c.tier || "")}${dark ? " dark" : ""}${c.holo ? " holo" : ""}"${a.s ? ` style="background-image:url('${esc(a.s)}')"` : ""}>
+        <div class="ovr">${c.rating}</div><div class="pos">${esc(c.pos || "")}</div>
+        ${a.p ? `<img class="face" src="${esc(a.p)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ""}
+        <div class="nm">${esc(c.name)}</div><div class="gs">${fmt(c.score)} pts</div>
+        <div class="ic">${a.f ? `<img src="${esc(a.f)}" alt="" onerror="this.remove()">` : ""}${a.b ? `<img src="${esc(a.b)}" alt="" onerror="this.remove()">` : ""}</div></div>`;
+    }
+    function saveConfirm(s) {
+      const shown = confirm.showAll ? unknownFor(s) : unknownFor(s).slice(0, 60);
+      const patches = shown.filter(({ c }) => confirm.picked.has(c.id)).map(({ c }) => ({ id: c.id, patch: { firstOwner: true } }));
+      shown.filter(({ c }) => !confirm.picked.has(c.id)).forEach(({ c }) => sessionNo.add(c.id));
+      saveSession();
+      patches.forEach(p => { st.over[p.id] = Object.assign({}, st.over[p.id], p.patch); });
+      save(); applyOverrides();
+      if (embedded) window.parent.postMessage({ gx: "cmd", cmd: "overrides", list: patches }, "*");
+      for (const k in res) delete res[k];
+      queue.length = 0; sets.forEach(x => x.pool.length && queue.push(x.k));
+      confirm = null; modal(null); render();
+    }
+
+    // ---- shell ----
+    function header() {
+      const crumbs = [`<a data-go="home">Gallery</a>`];
+      if (route.v === "cat") crumbs.push(`\u203a <a>${esc(route.cat)}</a>`);
+      if (route.v === "set") { const s = sets.find(x => x.k === route.k); if (s) crumbs.push(`\u203a <a data-cat="${esc(s.cat)}">${esc(s.cat)}</a> \u203a <a>${esc(s.name)}</a>`); }
+      return `<span class="logo" data-go="home">GALLERY</span>
+        <div class="tabs"><button data-go="home" class="${route.v !== "cards" ? "on" : ""}">Sets</button><button data-go="cards" class="${route.v === "cards" ? "on" : ""}">Cards</button></div>
+        <div class="crumbs">${route.v === "cards" ? "" : crumbs.join(" ")}</div><span class="spacer"></span>
+        <input class="search" placeholder="${route.v === "cards" ? "Search cards" : "Search sets"}" value="${esc(q)}">
+        ${embedded ? `<button class="btn pri" data-cmd="syncGallery" ${D.busy ? "disabled" : ""}>Sync</button>
+          <div class="menu"><button class="btn" data-menu>\u22ef</button><div class="pop">
+            <button data-cmd="syncClub">Sync club only</button><button data-cmd="syncGallery">Sync club + Gallery history</button><button data-cmd="stop">Stop sync</button>
+            <button data-cmd="download">Download for offline use</button><button data-cmd="backup">Back up card history</button><button data-cmd="restore">Restore backup</button></div></div>
+          <button class="btn" data-cmd="close" title="Close">\u2715</button>`
+        : `<span class="chip" title="This is a saved copy. Open the Web App to sync new cards.">Saved ${esc(new Date(D.generatedAt).toLocaleString())}</span>
+`}`;
+    }
+    function render() {
+      document.querySelector("header").innerHTML = header();
+      const m = document.querySelector("main");
+      m.innerHTML = route.v === "cat" ? pageCat(route.cat) : route.v === "set" ? pageSet(route.k) : route.v === "cards" ? pageCards() : pageHome();
+      const sInput = document.querySelector(".search");
+      sInput.oninput = e => { q = e.target.value.toLowerCase(); const pos = e.target.selectionStart; if (route.v !== "cards" && route.v !== "home") route = { v: "home" }; render(); const i = document.querySelector(".search"); i.focus(); i.setSelectionRange(pos, pos); };
+      if (!queue.length) return; background();
+    }
+    function refreshLive() {
+      // update grade badges / totals in place while background solving runs
+      document.querySelectorAll("[data-set]").forEach(el => { const s = sets.find(x => x.k === el.dataset.set); if (s && res[s.k] && el.dataset.solved !== "1") { el.outerHTML = setTile(s); } });
+      if (route.v === "home" && !q) {
+        const t = totals(sets);
+        const set = (k, v) => { const e = document.querySelector(`[data-live="${k}"]`); if (e) e.textContent = v; };
+        set("ready", `${t.ready} / ${sets.length}`); set("S", t.Sn); set("tok", fmt(t.tok));
+        if (!queue.length) render();
+      }
+    }
+
+    document.addEventListener("click", e => {
+      const t = e.target.closest("[data-go],[data-cat],[data-set],[data-cmd],[data-menu],[data-act],[data-lock],[data-excl],[data-tick],[data-fo],[data-pick]");
+      document.querySelectorAll(".menu.open").forEach(m => { if (!t || !m.contains(t)) m.classList.remove("open"); });
+      if (!t) return;
+      if (t.dataset.menu !== undefined) { t.parentElement.classList.toggle("open"); return; }
+      if (t.dataset.tick !== undefined) { const key = route.k + ":" + t.dataset.tick; st.ticks[key] = t.checked; if (!t.checked) delete st.ticks[key]; save(); render(); return; }
+      if (t.dataset.cmd) { if (t.dataset.cmd === "download" && !embedded) return; window.parent.postMessage({ gx: "cmd", cmd: t.dataset.cmd }, "*"); return; }
+      if (t.dataset.fo) {
+        const c = byId.get(t.dataset.fo); if (!c) return;
+        const marked = st.over[c.id] && st.over[c.id].firstOwner === true;
+        if (!marked && c.firstOwner) return; // already first-owner from the game data
+        if (!marked) { sessionNo.delete(c.id); saveSession(); }
+        st.over[c.id] = Object.assign({}, st.over[c.id], { firstOwner: marked ? null : true });
+        if (marked) delete st.over[c.id].firstOwner;
+        save(); applyOverrides();
+        if (embedded) window.parent.postMessage({ gx: "cmd", cmd: "override", id: c.id, patch: { firstOwner: marked ? null : true } }, "*");
+        for (const k in res) delete res[k]; queue.length = 0; sets.forEach(x => x.pool.length && queue.push(x.k));
+        render(); return;
+      }
+      if (t.dataset.act === "mclose") { confirm = null; modal(null); return; }
+      if (t.dataset.act === "confirm") { const s0 = sets.find(x => x.k === route.k); if (s0) { confirm = { setKey: s0.k, picked: new Set(), showAll: false }; showConfirm(s0); } return; }
+      if (t.dataset.pick !== undefined && confirm) { const id = t.dataset.pick; confirm.picked.has(id) ? confirm.picked.delete(id) : confirm.picked.add(id); showConfirm(sets.find(x => x.k === confirm.setKey)); return; }
+      if (t.dataset.act === "showall" && confirm) { confirm.showAll = true; showConfirm(sets.find(x => x.k === confirm.setKey)); return; }
+      if (t.dataset.act === "confirmsave" && confirm) { saveConfirm(sets.find(x => x.k === confirm.setKey)); return; }
+      if (t.dataset.go) { q = ""; go({ v: t.dataset.go }); return; }
+      if (t.dataset.set) { go({ v: "set", k: t.dataset.set }); return; }
+      if (t.dataset.cat) { q = ""; go({ v: "cat", cat: t.dataset.cat }); return; }
+      const s = sets.find(x => x.k === route.k);
+      if (!s) return;
+      const toggle = (map, id) => { const a = map[s.k] = map[s.k] || []; const i = a.indexOf(id); if (i >= 0) a.splice(i, 1); else a.push(id); };
+      if (t.dataset.lock) { toggle(st.locks, t.dataset.lock); save(); delete res[s.k]; render(); return; }
+      if (t.dataset.excl) { toggle(st.excl, t.dataset.excl); st.locks[s.k] = (st.locks[s.k] || []).filter(x => x !== t.dataset.excl); save(); delete res[s.k]; render(); return; }
+      if (t.dataset.act === "resolve") { delete res[s.k]; render(); return; }
+      if (t.dataset.act === "clearexcl") { st.excl[s.k] = []; save(); delete res[s.k]; render(); return; }
+      if (t.dataset.act === "clearticks") { Object.keys(st.ticks).filter(x => x.startsWith(s.k + ":")).forEach(x => delete st.ticks[x]); save(); render(); return; }
+    });
+    window.addEventListener("message", e => {
+      const m = e.data;
+      if (!m || m.gx !== "status") return;
+      const bar = document.querySelector(".status");
+      bar.innerHTML = (m.busy ? '<span class="dot"></span>' : "") + esc(m.text || "");
+      D.busy = !!m.busy;
+      const b = document.querySelector('[data-cmd="syncGallery"].btn');
+      if (b) b.disabled = D.busy;
+    });
+    document.querySelector(".status").textContent = D.statusText || (embedded ? "" : "Saved copy: browse and solve offline. Open the Web App to sync new cards.");
+    render();
+  }
+
+  function build(data) {
+    const tagsSrc = root.__gxTagsFactory.toString();
+    const solverSrc = root.__gxSolverFactory.toString();
+    const json = JSON.stringify(data).replace(/</g, "\\u003c");
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FC 27 Gallery</title><style>${CSS}</style></head><body>
+<div class="app"><header></header><div class="status"></div><main></main></div>
+<script type="application/json" id="gx-data">${json}<\/script>
+<script>
+window.GalleryTags = (${tagsSrc})(window);
+window.GallerySolver = (${solverSrc})(window);
+(${app.toString()})();
+<\/script></body></html>`;
+  }
+
+  root.GalleryViewer = { build };
+})(window);

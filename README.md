@@ -1,0 +1,99 @@
+# FC 27 Gallery Optimizer
+
+A Chrome extension for the FC 27 Ultimate Team Web App. It lists the Gallery sets, and its **Solve** button picks the highest-scoring cards for any set from your full Gallery history (every card you've ever owned), including the tag bonuses that the in-game Autocomplete ignores. You add the cards and grade the set yourself in-game.
+
+## Install
+
+1. Unzip this folder.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and select the unzipped folder.
+4. Open the [Web App](https://www.ea.com/ea-sports-fc/ultimate-team/web-app/), log in, and click the green **Gallery** button in the bottom-right corner.
+
+## Use
+
+Open the Web App and click the **GALLERY** button in the bottom-right corner. A full-screen Gallery opens, styled like the game's:
+
+- **Sets** tab:
+  - **Home** lists the categories, each showing how many of its sets are ready to grade and the grades they reach.
+  - **A category** shows its sets, each with a progress bar (eligible cards out of the set size) and the best grade you can reach.
+  - **A set** shows its grade ladder (D to S), score breakdown and active bonuses, plus the cards to add, displayed as cards. Tick a card once you've added it in-game. **Lock** keeps a card in the set, **Exclude** keeps it out, and **Re-solve** recalculates. Sets you can't complete yet still show your progress and best cards so far.
+- **Cards** tab: every card in your Gallery history.
+- **Sync** reads your club and your full Gallery history (a few minutes the first time). The **⋯** menu has Sync club only, Stop sync, Download for offline use, Back up and Restore.
+
+### First-owner status
+
+First Owner is usually the biggest bonus (up to +500%), so the extension needs to know which of your cards are first-owner. It knows for cards it has seen in your club, and for cards FUTNEXT remembers. It doesn't know for cards that left your club before that ("1st owner?").
+
+When a set can be completed and some of its eligible cards are "1st owner?", the set page shows **Mark first owners**. It lists those cards, with the ones in the suggested lineup first.
+
+1. Check the cards in the game's Gallery. First-owner cards show a small triangle with a 1.
+2. Tap the ones that are first-owner, then **Save**. The set re-solves.
+
+First-owner marks are saved for good, so those cards are never asked about again. Cards you leave unticked count as not first-owner **for this session only** (until you close the tab). Next session, they're unknown again and show up in **Mark first owners**, in case you've packed one since. If the extension sees a first-owner copy of an unknown card (a club sync, a pack opened in the Web App, or FUTNEXT's flags), it resolves on its own.
+
+You can also change a single card's label in the **Cards** tab.
+
+### After your Web App login expires
+
+Logging in to the game logs you out of the Web App. Two ways to keep going:
+
+- **Download for offline use** (⋯ menu) saves the whole Gallery as one HTML file, including your cards, every set and the solver. Open it on your computer or phone any time, even with no Web App session. You can browse, solve, lock, exclude and tick cards in it. Card pictures load whenever you're online.
+- **Inside the Web App**, the GALLERY button keeps working after you're logged out. Your history is saved, so only syncing needs a login.
+
+## Where the Gallery history comes from
+
+EA attaches an `isCollected` flag to every item it sends: true means that card version is in your Gallery history. The Web App ignores the flag, so the extension copies it onto each item as it loads. **Sync Gallery history** then runs the Web App's concept-player search over every player definition in the game and keeps the results marked `isCollected`.
+
+It uses the same pattern as the FUTNEXT enhancer: 1,000 IDs per query, 250 results per page, and 1 second between requests. If EA starts rate-limiting, it stops.
+
+**First Owner** isn't included in that search. It comes from cards you actually hold, when `owners = 1` (FUTNEXT uses the same test). So **Sync club** before you sell cards you packed in-game. Once a card is recorded as First Owner, it stays that way.
+
+The extension also records cards whenever the Web App loads them: packs, purchases, the transfer list, and any card EA marks `isCollected`.
+
+## Scoring model
+
+The set's score is its **base** plus its **tag bonuses**:
+
+- **Base:** the sum of each card's Gallery item score (`gradingScore` from EA).
+- **Tag bonuses:** only the **10 largest** count.
+- **Each tag's bonus:** its tier % of the scores of the cards that tag counts, rounded down.
+  - "Same League/Club/Nation" count the largest group. Ties go to the group with the higher score.
+  - "Different League/Club/Nation" count the highest-scoring card for each value.
+  - "Multiples!" counts the most versions of one player.
+  - Position tags count a card if **any** of its positions is in the zone. GK is Hands Only. SW through LWB are defenders. RDM through CAM are midfielders. LAM, CF and everything further forward are attackers.
+
+This matches the FUTNEXT enhancer's scoring code, and it reproduces published in-game breakdowns. The tag tiers are in `src/tags.js`.
+
+The solver uses local search over 1-for-1 swaps, plus moves that push a tag to its next tier and random restarts. It matched the brute-force optimum in 40 of 40 random tests, and a 3,000-card pool solves in about 2 seconds.
+
+## Set catalog and tag rules
+
+`src/catalog.js` holds all 256 Gallery sets from December 2026, each with its exact size, requirement, grade thresholds (D to S) and the tokens an S grade pays. The rules were checked against the players FUTNEXT lists for each set:
+
+- **Club sets** match the club. "Men or Women" sets also accept the linked women's team, using EA's own `getLinkedTeam`.
+- **League sets** match the league.
+- **Rarity sets:**
+  - Heroes, Icons and Hall of FUT match their club (any version).
+  - POTM, Ultimate Scream and Barclaysmen match EA's rarity name.
+  - Season 1 is Ones to Watch, Destined for Glory or Future Stars.
+  - TOTW, Squad Foundations and Holographics match their rarity.
+  - Starter Set accepts any card.
+
+The tag rules match FUTNEXT's tag definitions:
+- Bronze is ≤64, Silver 65–74 and Gold ≥75.
+- **Iconic** counts only Base Icons (rarity 12), and **Heroic** only Base Heroes (rarity 72).
+- TOTW tiers are 3 → 4%, 6 → 8% and 10 → 15%.
+- Holographic is any card where EA's `getFoilSubtype()` is 0 or more.
+
+### Staying current
+
+- **New players** need nothing. Gallery history sync covers every player in EA's database.
+- **New sets:** the extension reads the hosted set list in [`catalog/catalog.json`](catalog/catalog.json) on start and every 6 hours. A weekly scheduled task compares it with the public set list (FUT.GG, FUTNEXT/FUTBIN pages) and commits changes, so new sets show up with a **new** badge without an extension update. New sets name their club, league or rarity (e.g. `club:Arsenal`), and the extension finds the ids in EA's own data. If the list can't be reached, the last saved copy is used, then the list built into `src/catalog.js`.
+- **FUTNEXT is optional.** If it's installed, its live set list and first-owner flags are used too.
+
+## Tests
+
+```
+node test/test.js        # scoring and optimizer, including brute-force comparisons
+python3 test/e2e.py      # runs the extension on a mock Web App in Chrome
+```
