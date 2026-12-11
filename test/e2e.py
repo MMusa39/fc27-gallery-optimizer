@@ -410,6 +410,29 @@ with sync_playwright() as p:
     assert set(later) <= set(got2), (later, got2)
     print(f"ok  phone: share code added; {len(marked) - len(later)} marks applied now, {len(later)} applied once the phone saw that card")
 
+    # Back button: always one level up, back to where you'd scrolled.
+    assert pv.locator("button.back").count() == 1
+    pv.locator("button.back").click()
+    pv.locator(".tile.cat").first.wait_for()
+    assert pv.locator("button.back").count() == 0
+    pv.locator(".tile.cat:has-text('Premier League / Barclays WSL')").click()
+    pv.locator(".tile.set").first.wait_for()
+    last = pv.locator(".tile.set").last
+    last.scroll_into_view_if_needed()
+    y0 = pv.locator("main").evaluate("m => m.scrollTop")
+    name = last.locator(".nm, h3, b").first.inner_text() if last.locator(".nm, h3, b").count() else ""
+    last.click()
+    pv.locator(".hero").wait_for()
+    pv.locator("button.back").click()
+    pv.locator(".tile.set").last.wait_for()
+    assert "Premier League" in pv.locator("header").inner_text()
+    y1 = pv.locator("main").evaluate("m => m.scrollTop")
+    assert y0 > 1000 and abs(y1 - y0) < 5, (y0, y1)
+    pv.locator("button.back").click()
+    pv.locator(".tile.cat").first.wait_for()
+    ph.screenshot(path=str(ROOT / "test" / "shot_phone_back.png"))
+    print("ok  back button: set -> its category (scroll kept) -> home; cards -> home")
+
     # A different FC account on the phone: separate cards, and the code is refused.
     ph.goto(BASE + "?acct=2"); ph.wait_for_timeout(300)
     ph.evaluate(BOOKMARK)

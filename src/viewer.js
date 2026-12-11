@@ -10,6 +10,8 @@ color:var(--fg);font:14px/1.4 "Segoe UI",system-ui,-apple-system,Roboto,sans-ser
 button{font:inherit;color:inherit;cursor:pointer}
 .app{display:flex;flex-direction:column;height:100%}
 header{display:flex;align-items:center;gap:14px;padding:12px 22px;background:linear-gradient(180deg,#0b1424,#08101b);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.back{background:#0f1a2b;border:1px solid var(--line);color:inherit;border-radius:50%;width:34px;height:34px;flex:none;font:400 26px/1 system-ui,sans-serif;padding:0 0 3px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.back:hover{border-color:var(--acc);color:var(--acc)}
 .logo{font-weight:900;letter-spacing:.18em;font-size:18px;background:linear-gradient(90deg,var(--acc),#8af7ff);-webkit-background-clip:text;background-clip:text;color:transparent;cursor:pointer}
 .crumbs{display:flex;gap:6px;align-items:center;color:var(--mut);font-size:13px;flex-wrap:wrap}.crumbs a{color:var(--fg);cursor:pointer;text-decoration:none}.crumbs a:hover{color:var(--acc)}
 .spacer{flex:1}
@@ -187,7 +189,20 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
     // ---- routing ----
     let route = (() => { try { return JSON.parse(localStorage.getItem("gx-viewer-route") || "null"); } catch (_) { return null; } })() || { v: "home" };
     let q = "";
-    function go(r) { route = r; try { localStorage.setItem("gx-viewer-route", JSON.stringify(r)); } catch (_) {} render(); document.querySelector("main").scrollTop = 0; }
+    // Back always goes one level up (set -> its category -> home; cards -> home), back to where you'd scrolled.
+    const scrollAt = {};
+    function go(r, y) {
+      const m = document.querySelector("main");
+      scrollAt[JSON.stringify(route)] = m.scrollTop;
+      route = r; try { localStorage.setItem("gx-viewer-route", JSON.stringify(r)); } catch (_) {}
+      render(); m.scrollTop = y || 0;
+    }
+    function goBack() {
+      q = "";
+      const s = route.v === "set" && sets.find(x => x.k === route.k);
+      const up = s ? { v: "cat", cat: s.cat } : { v: "home" };
+      go(up, scrollAt[JSON.stringify(up)]);
+    }
 
     // ---- rendering helpers ----
     const icons = list => list.filter(Boolean).slice(0, 3).map(u => `<img src="${esc(url(u))}" alt="" loading="lazy" onerror="this.remove()">`).join("");
@@ -419,7 +434,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
       const crumbs = [`<a data-go="home">Gallery</a>`];
       if (route.v === "cat") crumbs.push(`\u203a <a>${esc(route.cat)}</a>`);
       if (route.v === "set") { const s = sets.find(x => x.k === route.k); if (s) crumbs.push(`\u203a <a data-cat="${esc(s.cat)}">${esc(s.cat)}</a> \u203a <a>${esc(s.name)}</a>`); }
-      return `<span class="logo" data-go="home">GALLERY</span>
+      return `${route.v !== "home" ? '<button class="back" data-act="back" title="Back" aria-label="Back">\u2039</button>' : ""}<span class="logo" data-go="home">GALLERY</span>
         <div class="tabs"><button data-go="home" class="${route.v !== "cards" ? "on" : ""}">Sets</button><button data-go="cards" class="${route.v === "cards" ? "on" : ""}">Cards</button></div>
         <div class="crumbs">${route.v === "cards" ? "" : crumbs.join(" ")}</div><span class="spacer"></span>
         <input class="search" placeholder="${route.v === "cards" ? "Search cards" : "Search sets"}" value="${esc(q)}">
@@ -434,8 +449,9 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
     }
     function render() {
       document.querySelector("header").innerHTML = header();
-      const m = document.querySelector("main");
+      const m = document.querySelector("main"), y = m.scrollTop;
       m.innerHTML = route.v === "cat" ? pageCat(route.cat) : route.v === "set" ? pageSet(route.k) : route.v === "cards" ? pageCards() : pageHome();
+      m.scrollTop = y; // redraws (ticks, solving finishing) keep your place
       const sInput = document.querySelector(".search");
       sInput.oninput = e => { q = e.target.value.toLowerCase(); const pos = e.target.selectionStart; if (route.v !== "cards" && route.v !== "home") route = { v: "home" }; render(); const i = document.querySelector(".search"); i.focus(); i.setSelectionRange(pos, pos); };
       if (!queue.length) return; background();
@@ -471,6 +487,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
         render(); return;
       }
       if (t.dataset.act === "mclose") { confirm = null; modal(null); return; }
+      if (t.dataset.act === "back") { goBack(); return; }
       if (t.dataset.act === "sharecode") { showShare(); return; }
       if (t.dataset.act === "sharecopy") { copyCode(t); return; }
       if (t.dataset.act === "sharesend") { navigator.share({ title: "FC 27 Gallery first-owner marks", text: document.getElementById("gx-code").value }).catch(() => {}); return; }
