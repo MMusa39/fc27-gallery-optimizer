@@ -2,6 +2,18 @@
 // (club, packs/purchased, transfer list, storage) and queues them for the history store.
 // Read-only: it never sends requests of its own.
 (function () {
+  if (window.__gxHooked) return; // the extension and the loaded bundle both carry this hook
+  window.__gxHooked = true;
+  // The extension's loader (src/loader.js) fetches the optimizer and hands it over here, because
+  // only a script running in the page itself may add it to the page.
+  document.addEventListener("gx-code", e => {
+    if (window.__gxLoaded || typeof e.detail !== "string" || !e.detail.startsWith("// FC 27 Gallery Optimizer")) return;
+    window.__gxNoAutoOpen = true;
+    const s = document.createElement("script");
+    s.textContent = e.detail;
+    (document.head || document.documentElement).appendChild(s);
+    s.remove();
+  });
   const OWNED_PATH = /\/ut\/game\/fc\d+\/(club|purchased\/items|tradepile|storagepile|storage|unassigned|item(?:\/|\?|$))/i;
   window.__gxQueue = window.__gxQueue || [];
 

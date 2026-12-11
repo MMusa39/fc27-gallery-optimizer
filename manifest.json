@@ -1,20 +1,37 @@
 {
   "manifest_version": 3,
   "name": "FC 27 Gallery Optimizer",
-  "version": "2.8.1",
+  "version": "2.9.0",
   "description": "Finds the highest-scoring Gallery set from every card you've owned, using tag bonuses that Autocomplete ignores.",
   "content_scripts": [
     {
-      "matches": ["https://www.ea.com/*ea-sports-fc/ultimate-team/web-app/*"],
-      "js": ["src/hook.js"],
+      "matches": [
+        "https://www.ea.com/*ea-sports-fc/ultimate-team/web-app/*"
+      ],
+      "js": [
+        "src/hook.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
-      "matches": ["https://www.ea.com/*ea-sports-fc/ultimate-team/web-app/*"],
-      "js": ["src/tags.js", "src/catalog.js", "src/solver.js", "src/history.js", "src/viewer.js", "src/app.js"],
-      "run_at": "document_idle",
-      "world": "MAIN"
+      "matches": [
+        "https://www.ea.com/*ea-sports-fc/ultimate-team/web-app/*"
+      ],
+      "js": [
+        "src/loader.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "dist/gx.js"
+      ],
+      "matches": [
+        "https://www.ea.com/*"
+      ]
     }
   ]
 }

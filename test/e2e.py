@@ -461,6 +461,32 @@ with sync_playwright() as p:
     phone.close()
     b.close()
 
+    # The packaged extension: its loader takes the latest build from GitHub, else its own copy.
+    import tempfile
+    for online in (True, False):
+        ext = p.chromium.launch_persistent_context(tempfile.mkdtemp(), executable_path="/usr/bin/google-chrome", headless=False,
+            args=["--headless=new", "--no-sandbox", f"--disable-extensions-except={ROOT}", f"--load-extension={ROOT}"], viewport={"width": 1280, "height": 800})
+        def ext_raw(r, *_, online=online):
+            if "dist/gx.js" in r.request.url:
+                if not online: return r.abort()
+                return r.fulfill(body=GX.replace("\n", "\nwindow.__gxFrom = 'github';\n", 1), content_type="text/plain", headers={"Access-Control-Allow-Origin": "*"})
+            return r.fulfill(json=hosted, headers={"Access-Control-Allow-Origin": "*"})
+        ext.route("https://raw.githubusercontent.com/**", ext_raw)
+        xp = ext.new_page()
+        xp.on("pageerror", lambda e: errors.append("extension: " + str(e)))
+        xp.route("https://www.ea.com/**", bare_route)
+        xp.goto(BASE)
+        xp.locator("#gx-host").wait_for(state="attached", timeout=15000)
+        got_from = xp.evaluate("window.__gxFrom || 'built-in'"); assert got_from == ("github" if online else "built-in"), (online, got_from)
+        assert xp.locator("#gx-host iframe").count() == 0  # doesn't open by itself on a normal visit
+        xp.evaluate("""async () => { await new Promise(res => { const x = new XMLHttpRequest(); x.open('GET', '/ut/game/fc27/purchased/items'); x.onload = res; x.send(); }); }""")
+        xp.wait_for_timeout(1200)
+        assert xp.evaluate("GxHistory.all().then(a => a.length)") == 12, "hook captures once (not twice)"
+        xp.locator("#gx-host #fab").click()
+        xp.frame_locator("#gx-host iframe").locator("button[data-cmd=syncGallery]").first.wait_for()
+        print(f"ok  extension: loads the {'latest build from GitHub' if online else 'built-in copy (GitHub unreachable)'}; captures packs; Gallery opens on click")
+        ext.close()
+
 if errors:
     print("PAGE ERRORS:", errors); sys.exit(1)
 print("ok  no page errors")

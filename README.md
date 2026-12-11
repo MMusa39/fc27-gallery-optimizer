@@ -9,6 +9,8 @@ A Chrome extension for the FC 27 Ultimate Team Web App. It lists the Gallery set
 3. Click **Load unpacked** and select the unzipped folder.
 4. Open the [Web App](https://www.ea.com/ea-sports-fc/ultimate-team/web-app/), log in, and click the green **Gallery** button in the bottom-right corner.
 
+**Updates are automatic.** Each time the Web App opens, the extension loads the latest version from this repository (`dist/gx.js`), the same file the phone bookmark uses. If GitHub can't be reached, it uses the copy built into the extension. You only need to reinstall if `manifest.json`, `src/hook.js` or `src/loader.js` change.
+
 ## On a phone (no extension needed)
 
 Phone browsers can't run extensions, but the Web App works in them, and a bookmark can load the optimizer into it. It works in Safari on iPhone and Chrome on Android.
@@ -115,8 +117,8 @@ The tag rules match FUTNEXT's tag definitions:
 
 ## Files
 
-- `src/`: the extension. `manifest.json` lists the scripts.
-- `dist/gx.js`: every script in one file, which the phone bookmark loads. Rebuild it with `node tools/build-bookmarklet.js` after changing `src/`.
+- `src/`: the source. The installed extension runs only `src/hook.js` (watches the Web App's responses) and `src/loader.js` (loads `dist/gx.js`).
+- `dist/gx.js`: all of `src/` in one file. The extension and the phone bookmark both load it from GitHub, so pushing a new build updates everyone. Rebuild it with `node tools/build-bookmarklet.js` after changing `src/`.
 - `catalog/catalog.json`: the hosted set list.
 
 ## Tests
