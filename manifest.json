@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FC 27 Gallery Optimizer",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Finds the highest-scoring Gallery set from every card you've owned, using tag bonuses that Autocomplete ignores.",
   "content_scripts": [
     {

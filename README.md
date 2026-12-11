@@ -9,6 +9,22 @@ A Chrome extension for the FC 27 Ultimate Team Web App. It lists the Gallery set
 3. Click **Load unpacked** and select the unzipped folder.
 4. Open the [Web App](https://www.ea.com/ea-sports-fc/ultimate-team/web-app/), log in, and click the green **Gallery** button in the bottom-right corner.
 
+## On a phone (no extension needed)
+
+Phone browsers can't run extensions, but the Web App works in them, and a bookmark can load the optimizer into it. It works in Safari on iPhone and Chrome on Android.
+
+1. On your phone, bookmark any page (this one is fine).
+2. Edit that bookmark. Name it `Gallery`, and replace its address with this whole line:
+
+```
+javascript:(function(){if(window.__gxOpen){window.__gxOpen();return}if(!/ultimate-team\/web-app/.test(location.href)){alert('Open the FC 27 Web App first, then tap this bookmark.');return}fetch('https://raw.githubusercontent.com/MMusa39/fc27-gallery-optimizer/main/dist/gx.js?t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}).then(function(t){var s=document.createElement('script');s.textContent=t;document.documentElement.appendChild(s)}).catch(function(e){alert('Gallery Optimizer could not load: '+e.message)})})();
+```
+
+3. Open the [Web App](https://www.ea.com/ea-sports-fc/ultimate-team/web-app/) and log in.
+4. Open the bookmark: in Safari, from Bookmarks; in Chrome on Android, type `Gallery` in the address bar and tap the bookmark in the suggestions. The Gallery opens.
+
+Tap the bookmark again each time you open the Web App. The phone keeps its own card history, so press **Sync** the first time. To move first-owner marks between your phone and computer, see below.
+
 ## Use
 
 Open the Web App and click the **GALLERY** button in the bottom-right corner. A full-screen Gallery opens, styled like the game's:
@@ -32,6 +48,12 @@ When a set can be completed and some of its eligible cards are "1st owner?", the
 First-owner marks are saved for good, so those cards are never asked about again. Cards you leave unticked count as not first-owner **for this session only** (until you close the tab). Next session, they're unknown again and show up in **Mark first owners**, in case you've packed one since. If the extension sees a first-owner copy of an unknown card (a club sync, a pack opened in the Web App, or FUTNEXT's flags), it resolves on its own.
 
 You can also change a single card's label in the **Cards** tab.
+
+**Phone and computer.** Each device saves its own marks. To bring them across, open **Cards › Copy share code** on one device, send the code to yourself, and paste it under **Add code from another device** on the other. Marks for cards the other device hasn't seen yet are applied after its next sync.
+
+### More than one FC account
+
+Everything personal (card history, first-owner marks, locks, ticks) is saved per FC account, so several accounts can use the same browser without mixing. The account that's signed in to the Web App is used automatically, and its name shows at the top of the Gallery. When nobody is signed in, the last account is shown, and the **⋯** menu can switch to another account's saved cards. Share codes and backups only go into the account they came from.
 
 ### After your Web App login expires
 
@@ -88,8 +110,14 @@ The tag rules match FUTNEXT's tag definitions:
 ### Staying current
 
 - **New players** need nothing. Gallery history sync covers every player in EA's database.
-- **New sets:** the extension reads the hosted set list in [`catalog/catalog.json`](catalog/catalog.json) on start and every 6 hours. A weekly scheduled task compares it with the public set list (FUT.GG, FUTNEXT/FUTBIN pages) and commits changes, so new sets show up with a **new** badge without an extension update. New sets name their club, league or rarity (e.g. `club:Arsenal`), and the extension finds the ids in EA's own data. If the list can't be reached, the last saved copy is used, then the list built into `src/catalog.js`.
+- **New sets:** the extension reads the hosted set list in [`catalog/catalog.json`](catalog/catalog.json) on start and every 6 hours. A daily scheduled task (6:05 PM UK, just after EA's content refresh) compares it with the public set list (FUT.GG, FUTNEXT/FUTBIN pages) and commits changes, so new sets show up with a **new** badge without an extension update. New sets name their club, league or rarity (e.g. `club:Arsenal`), and the extension finds the ids in EA's own data. If the list can't be reached, the last saved copy is used, then the list built into `src/catalog.js`.
 - **FUTNEXT is optional.** If it's installed, its live set list and first-owner flags are used too.
+
+## Files
+
+- `src/`: the extension. `manifest.json` lists the scripts.
+- `dist/gx.js`: every script in one file, which the phone bookmark loads. Rebuild it with `node tools/build-bookmarklet.js` after changing `src/`.
+- `catalog/catalog.json`: the hosted set list.
 
 ## Tests
 

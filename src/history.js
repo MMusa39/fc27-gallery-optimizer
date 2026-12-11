@@ -6,16 +6,38 @@
   const ICON_LEAGUE = 2118, HERO_CLUB = 114605, HOF_CLUB = 132794, TOTW_RAREFLAG = 3;
   const DBMASK = 16777215;
 
-  let dbp = null;
-  function db() {
-    if (dbp) return dbp;
-    dbp = new Promise((res, rej) => {
-      const r = indexedDB.open(DB, 1);
+  // One store per FC account (persona), so several accounts can share a browser without mixing cards.
+  let dbp = null, acct = null;
+  function useAccount(id) {
+    id = id ? String(id) : null;
+    if (id === acct) return;
+    if (dbp) dbp.then(d => d.close(), () => {});
+    dbp = null; acct = id;
+  }
+  function openDB(name) {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open(name, 1);
       r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: "id" });
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);
     });
+  }
+  function db() {
+    if (!acct) return Promise.reject(new Error("No FC account signed in yet"));
+    if (!dbp) dbp = openDB(DB + ":" + acct);
     return dbp;
+  }
+  // Earlier versions kept one store for the whole browser. Its cards are copied once, into the
+  // first account that signs in afterwards (the store itself is left in place).
+  async function adoptLegacy() {
+    const old = await openDB(DB);
+    const list = await new Promise((res, rej) => {
+      const t = old.transaction(STORE, "readonly"), r = t.objectStore(STORE).getAll();
+      r.onsuccess = () => res(r.result || []); r.onerror = () => rej(r.error);
+    });
+    old.close();
+    if (list.length) await tx("readwrite", s => list.forEach(c => s.put(c)));
+    return list.length;
   }
   async function tx(mode, fn) {
     const d = await db();
@@ -144,7 +166,7 @@
     return cards.length;
   }
 
-  function all() { return tx("readonly", s => s.getAll()); }
+  function all() { return acct ? tx("readonly", s => s.getAll()) : Promise.resolve([]); }
 
   async function setOverride(id, patch) {
     const card = (await all()).find(c => c.id === String(id));
@@ -186,9 +208,11 @@
 
   async function removeCard(id) { await tx("readwrite", s => s.delete(String(id))); }
 
-  async function exportJSON() { return JSON.stringify({ version: 1, exported: new Date().toISOString(), cards: await all() }); }
+  async function exportJSON(name) { return JSON.stringify({ version: 2, account: acct, accountName: name || null, exported: new Date().toISOString(), cards: await all() }); }
   async function importJSON(text) {
     const data = JSON.parse(text);
+    if (data && data.account && String(data.account) !== acct)
+      throw new Error(`that backup belongs to another FC account${data.accountName ? ` (${data.accountName})` : ""}`);
     const cards = (data.cards || data).filter(c => c && c.id);
     await tx("readwrite", s => cards.forEach(c => s.put(classify(Object.assign({}, c)))));
     return cards.length;
@@ -203,5 +227,5 @@
     return e;
   }
 
-  root.GxHistory = { fromRaw, fromEntity, upsert, all, setOverride, setOverrides, markFirstOwner, removeCard, exportJSON, importJSON, effective, classify };
+  root.GxHistory = { useAccount, account: () => acct, adoptLegacy, fromRaw, fromEntity, upsert, all, setOverride, setOverrides, markFirstOwner, removeCard, exportJSON, importJSON, effective, classify };
 })(window);

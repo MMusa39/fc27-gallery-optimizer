@@ -79,6 +79,8 @@ background:linear-gradient(115deg,transparent 20%,rgba(255,0,180,.55) 35%,rgba(0
 .fut .acts button.on{background:var(--acc);color:#04201b;border-color:transparent}
 .fut.done .shell{opacity:.35;filter:grayscale(1)}.fut.locked .shell{outline:2px solid var(--acc);outline-offset:3px;border-radius:14px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;background:#0b1320;color:#d7e6f7;border:1px solid var(--line);border-radius:10px;padding:10px;font:12px ui-monospace,Menlo,Consolas,monospace;word-break:break-all;resize:vertical}
+.err{color:#ff9b9b;margin-top:8px}
 .note{background:#2a2108;border:1px solid #5e4a12;color:#f2d38a;border-radius:10px;padding:10px 12px;margin:12px 0}
 .empty{color:var(--mut);padding:30px 0;text-align:center}
 .note.good{background:#0f2c24;border-color:#1b6b58;color:#9ff0d6}.note.scan{background:#14243a;border-color:#2b4a72;color:#d7e6f7}
@@ -101,7 +103,8 @@ background:linear-gradient(115deg,transparent 20%,rgba(255,0,180,.55) 35%,rgba(0
     const D = JSON.parse(document.getElementById("gx-data").textContent);
     const G = ["D", "C", "B", "A", "S"];
     const embedded = window.parent !== window;
-    const STATE_KEY = "gx-viewer-state-v1";
+    const acctId = D.account ? String(D.account.id) : "";
+    const STATE_KEY = "gx-viewer-state-v1" + (acctId ? ":" + acctId : ""); // kept per FC account
     let st = {};
     try { st = JSON.parse(localStorage.getItem(STATE_KEY) || "{}"); } catch (_) {}
     st.locks = st.locks || {}; st.excl = st.excl || {}; st.ticks = st.ticks || {}; st.over = st.over || {};
@@ -126,7 +129,7 @@ background:linear-gradient(115deg,transparent 20%,rgba(255,0,180,.55) 35%,rgba(0
     // Inside the Web App the extension's saved marks are the source of truth; a saved copy keeps its own.
     if (embedded) for (const id in st.over) { delete st.over[id].firstOwner; delete st.over[id].foAt; }
     // "Not first-owner" answers last only for this session (this browser tab); next time they're unknown again.
-    const SESSION_KEY = "gx-notfo-session";
+    const SESSION_KEY = "gx-notfo-session" + (acctId ? ":" + acctId : "");
     const sessionNo = new Set((() => { try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || "[]"); } catch (_) { return []; } })());
     const saveSession = () => { try { sessionStorage.setItem(SESSION_KEY, JSON.stringify([...sessionNo])); } catch (_) {} };
     function applyOverrides() {
@@ -302,6 +305,8 @@ background:linear-gradient(115deg,transparent 20%,rgba(255,0,180,.55) 35%,rgba(0
       return `<div class="wrap"><h1>Your cards</h1><div class="mut">${fmt(cards.length)} cards in your Gallery history${q ? ` \u00b7 ${list.length} match` : ""}. Showing the top ${Math.min(list.length, 240)} by Gallery score. Click a card's first-owner label to change it.</div>
         ${unknownFO ? `<div class="note">${unknownFO} card${unknownFO === 1 ? "" : "s"} left your club before the extension could see who packed them (\u201c1st owner?\u201d). In-game, first-owner cards show a small triangle badge.
           Mark the first-owner ones from a set's page (\u201cMark first owners\u201d), or click a card's label here.</div>` : ""}
+        <div class="note scan"><b>Using a phone and a computer?</b> Each device keeps its own first-owner marks. Copy a share code here and add it on your other device (signed in to the same FC account) to bring them across.
+          <div class="row" style="margin-top:10px"><button class="btn" data-act="sharecode">Copy share code</button><button class="btn" data-act="addcode">Add code from another device</button></div></div>
         <div class="grid cards">${list.slice(0, 240).map(c => cardHTML(c, null)).join("")}</div></div>`;
     }
 
@@ -366,6 +371,49 @@ background:linear-gradient(115deg,transparent 20%,rgba(255,0,180,.55) 35%,rgba(0
       confirm = null; modal(null); render();
     }
 
+    // ---- moving first-owner marks between devices (same FC account) ----
+    function shareCode() {
+      const ids = cards.filter(c => c.firstOwner && /^\d+$/.test(c.id)).map(c => Number(c.id).toString(36));
+      return { code: "GX1:" + acctId + ":" + ids.join(","), n: ids.length };
+    }
+    function showShare() {
+      const { code, n } = shareCode();
+      modal(`<h2 style="margin-top:0">Share first-owner marks</h2>
+        <div class="mut small">This code lists the ${fmt(n)} first-owner card${n === 1 ? "" : "s"} known on this device${D.account && D.account.name ? ` for ${esc(D.account.name)}` : ""}. Send it to your other device (for example in a note or a message to yourself), then paste it under \u201cAdd code from another device\u201d on the Cards page there.</div>
+        <textarea class="code" id="gx-code" readonly>${esc(code)}</textarea>
+        <div class="row" style="margin-top:10px"><span class="spacer"></span>${navigator.share ? '<button class="btn" data-act="sharesend">Share\u2026</button>' : ""}
+          <button class="btn" data-act="mclose">Close</button><button class="btn pri" data-act="sharecopy">Copy</button></div>`);
+    }
+    function copyCode(btn) {
+      const ta = document.getElementById("gx-code");
+      const done = () => { btn.textContent = "Copied"; };
+      const fallback = () => { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); try { if (document.execCommand("copy")) done(); else btn.textContent = "Select the code and copy it"; } catch (_) { btn.textContent = "Select the code and copy it"; } };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(done, fallback); else fallback();
+    }
+    function showAdd(err) {
+      modal(`<h2 style="margin-top:0">Add first-owner marks from another device</h2>
+        <div class="mut small">On your other device, open Cards \u203a Copy share code, then paste the code here. It must come from the same FC account${D.account && D.account.name ? ` (${esc(D.account.name)})` : ""}.</div>
+        <textarea class="code" id="gx-paste" placeholder="GX1:\u2026"></textarea>${err ? `<div class="err">${esc(err)}</div>` : ""}
+        <div class="row" style="margin-top:10px"><span class="spacer"></span><button class="btn" data-act="mclose">Cancel</button><button class="btn pri" data-act="addsave">Add</button></div>`);
+    }
+    function addCode() {
+      const text = (document.getElementById("gx-paste") || {}).value || "";
+      const m = text.replace(/\s+/g, "").match(/GX1:([^:]*):([0-9a-z,]*)/i);
+      if (!m) { showAdd("That doesn't look like a share code. It starts with GX1:"); return; }
+      if (m[1] !== acctId) { showAdd("This code is from a different FC account, so it can't be added here."); return; }
+      const ids = m[2].split(",").filter(Boolean).map(x => String(parseInt(x, 36))).filter(x => x !== "NaN");
+      const here = ids.filter(id => byId.has(id) && !byId.get(id).firstOwner);
+      here.forEach(id => { st.over[id] = Object.assign({}, st.over[id], { firstOwner: true }); sessionNo.delete(id); });
+      saveSession(); save(); applyOverrides();
+      if (embedded) window.parent.postMessage({ gx: "cmd", cmd: "importFO", ids }, "*");
+      else {
+        const missing = ids.filter(id => !byId.has(id)).length;
+        document.querySelector(".status").textContent = `Added ${here.length} first-owner mark${here.length === 1 ? "" : "s"}.` + (missing ? ` ${missing} card${missing === 1 ? " isn't" : "s aren't"} in this saved copy.` : "");
+      }
+      for (const k in res) delete res[k]; queue.length = 0; sets.forEach(x => x.pool.length && queue.push(x.k));
+      modal(null); render();
+    }
+
     // ---- shell ----
     function header() {
       const crumbs = [`<a data-go="home">Gallery</a>`];
@@ -375,10 +423,11 @@ background:linear-gradient(115deg,transparent 20%,rgba(255,0,180,.55) 35%,rgba(0
         <div class="tabs"><button data-go="home" class="${route.v !== "cards" ? "on" : ""}">Sets</button><button data-go="cards" class="${route.v === "cards" ? "on" : ""}">Cards</button></div>
         <div class="crumbs">${route.v === "cards" ? "" : crumbs.join(" ")}</div><span class="spacer"></span>
         <input class="search" placeholder="${route.v === "cards" ? "Search cards" : "Search sets"}" value="${esc(q)}">
+        ${D.account && D.account.name ? `<span class="chip acct" title="FC account${D.signedIn || !embedded ? "" : " (not signed in: showing saved cards)"}">${esc(D.account.name)}</span>` : ""}
         ${embedded ? `<button class="btn pri" data-cmd="syncGallery" ${D.busy ? "disabled" : ""}>Sync</button>
           <div class="menu"><button class="btn" data-menu>\u22ef</button><div class="pop">
             <button data-cmd="syncClub">Sync club only</button><button data-cmd="syncGallery">Sync club + Gallery history</button><button data-cmd="stop">Stop sync</button>
-            <button data-cmd="download">Download for offline use</button><button data-cmd="backup">Back up card history</button><button data-cmd="restore">Restore backup</button></div></div>
+            <button data-cmd="download">Download for offline use</button><button data-cmd="backup">Back up card history</button><button data-cmd="restore">Restore backup</button>${!D.signedIn && (D.accounts || []).length > 1 ? (D.accounts || []).filter(a => a.id !== acctId).map(a => `<button data-cmd="account" data-acct="${esc(a.id)}">Show ${esc(a.name || "account " + a.id)}</button>`).join("") : ""}</div></div>
           <button class="btn" data-cmd="close" title="Close">\u2715</button>`
         : `<span class="chip" title="This is a saved copy. Open the Web App to sync new cards.">Saved ${esc(new Date(D.generatedAt).toLocaleString())}</span>
 `}`;
@@ -408,7 +457,7 @@ background:linear-gradient(115deg,transparent 20%,rgba(255,0,180,.55) 35%,rgba(0
       if (!t) return;
       if (t.dataset.menu !== undefined) { t.parentElement.classList.toggle("open"); return; }
       if (t.dataset.tick !== undefined) { const key = route.k + ":" + t.dataset.tick; st.ticks[key] = t.checked; if (!t.checked) delete st.ticks[key]; save(); render(); return; }
-      if (t.dataset.cmd) { if (t.dataset.cmd === "download" && !embedded) return; window.parent.postMessage({ gx: "cmd", cmd: t.dataset.cmd }, "*"); return; }
+      if (t.dataset.cmd) { if (t.dataset.cmd === "download" && !embedded) return; window.parent.postMessage({ gx: "cmd", cmd: t.dataset.cmd, id: t.dataset.acct }, "*"); return; }
       if (t.dataset.fo) {
         const c = byId.get(t.dataset.fo); if (!c) return;
         const marked = st.over[c.id] && st.over[c.id].firstOwner === true;
@@ -422,6 +471,11 @@ background:linear-gradient(115deg,transparent 20%,rgba(255,0,180,.55) 35%,rgba(0
         render(); return;
       }
       if (t.dataset.act === "mclose") { confirm = null; modal(null); return; }
+      if (t.dataset.act === "sharecode") { showShare(); return; }
+      if (t.dataset.act === "sharecopy") { copyCode(t); return; }
+      if (t.dataset.act === "sharesend") { navigator.share({ title: "FC 27 Gallery first-owner marks", text: document.getElementById("gx-code").value }).catch(() => {}); return; }
+      if (t.dataset.act === "addcode") { showAdd(); return; }
+      if (t.dataset.act === "addsave") { addCode(); return; }
       if (t.dataset.act === "confirm") { const s0 = sets.find(x => x.k === route.k); if (s0) { confirm = { setKey: s0.k, picked: new Set(), showAll: false }; showConfirm(s0); } return; }
       if (t.dataset.pick !== undefined && confirm) { const id = t.dataset.pick; confirm.picked.has(id) ? confirm.picked.delete(id) : confirm.picked.add(id); showConfirm(sets.find(x => x.k === confirm.setKey)); return; }
       if (t.dataset.act === "showall" && confirm) { confirm.showAll = true; showConfirm(sets.find(x => x.k === confirm.setKey)); return; }

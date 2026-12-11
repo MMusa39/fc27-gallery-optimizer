@@ -5,10 +5,55 @@
   window.__gxLoaded = true;
 
   const H = window.GxHistory, S = window.GallerySolver, TAGS = window.GalleryTags.TAGS;
-  const LS = "gx-settings-v1";
-  const settings = Object.assign({ lastSyncId: null, lastSyncAt: null, sets: {}, custom: [] }, safeParse(localStorage.getItem(LS)));
-  const save = () => { try { localStorage.setItem(LS, JSON.stringify(settings)); } catch (_) {} };
   function safeParse(s) { try { return JSON.parse(s) || {}; } catch (_) { return {}; } }
+
+  // ---------- FC account ----------
+  // Everything personal (card history, locks, ticks) is kept per FC account (persona), so
+  // different accounts in one browser never mix. With nobody signed in, the last account is shown.
+  const LS = "gx-settings-v1", ACCTS_KEY = "gx-accounts-v1", LAST_KEY = "gx-account-last", LEGACY_KEY = "gx-legacy-adopted";
+  const known = safeParse(localStorage.getItem(ACCTS_KEY));
+  let account = null; // { id, name }
+  const settings = {};
+  const save = () => { if (account) try { localStorage.setItem(LS + ":" + account.id, JSON.stringify(settings)); } catch (_) {} };
+  function persona() {
+    try {
+      const u = (typeof services !== "undefined" ? services : window.services).User.getUser();
+      const p = u && u.getSelectedPersona && u.getSelectedPersona();
+      if (p && p.id) return { id: String(p.id), name: String(p.name || "") };
+    } catch (_) {}
+    return null;
+  }
+  const signedIn = () => { const p = persona(); return !!(p && account && p.id === account.id); };
+  async function useAccount(a, fromLogin) {
+    if (account && account.id === a.id) { if (a.name && a.name !== account.name) { account.name = a.name; remember(); } return false; }
+    account = { id: a.id, name: a.name || (known[a.id] && known[a.id].name) || "" };
+    H.useAccount(account.id);
+    if (fromLogin && !localStorage.getItem(LEGACY_KEY)) {
+      // Cards and settings saved before accounts were separated belong to the first account that signs in.
+      try { localStorage.setItem(LEGACY_KEY, account.id); await H.adoptLegacy(); } catch (_) {}
+      for (const k of [LS, "gx-viewer-state-v1"]) {
+        const v = localStorage.getItem(k);
+        if (v && !localStorage.getItem(k + ":" + account.id)) try { localStorage.setItem(k + ":" + account.id, v); } catch (_) {}
+      }
+    }
+    for (const k of Object.keys(settings)) delete settings[k];
+    Object.assign(settings, { lastSyncId: null, lastSyncAt: null, sets: {}, custom: [] }, safeParse(localStorage.getItem(LS + ":" + account.id)));
+    pendingFO = new Set(safeParse(localStorage.getItem(PENDING_KEY + ":" + account.id)).ids || []);
+    remember();
+    return true;
+  }
+  function remember() {
+    known[account.id] = { name: account.name || (known[account.id] && known[account.id].name) || "", at: Date.now() };
+    try { localStorage.setItem(ACCTS_KEY, JSON.stringify(known)); localStorage.setItem(LAST_KEY, account.id); } catch (_) {}
+  }
+  // First-owner marks shared from another device for cards this device hasn't seen yet.
+  const PENDING_KEY = "gx-fo-pending-v1";
+  let pendingFO = new Set();
+  const savePending = () => { if (account) try { localStorage.setItem(PENDING_KEY + ":" + account.id, JSON.stringify({ ids: [...pendingFO] })); } catch (_) {} };
+  async function checkLogin() {
+    const p = persona();
+    if (p && await useAccount(p, true)) { catalogCache = null; await reload(); statusText = ""; status(sourceLine()); scheduleRebuild(0); drain(); }
+  }
 
   // ---------- names (from the Web App's own localization) ----------
   // Web App globals (declared by its own scripts; may be var or let at top level).
@@ -91,6 +136,9 @@
   function drain() {
     clearTimeout(drainTimer);
     drainTimer = setTimeout(async () => {
+      const p = persona();
+      if (!p) return; // keep the items until we know whose they are
+      if (!account || account.id !== p.id) { await checkLogin(); return; }
       const q = window.__gxQueue.splice(0);
       if (!q.length) return;
       const n = await H.upsert(withNames(q.map(x => H.fromRaw(x.raw, x.owned))));
@@ -125,7 +173,8 @@
     return out;
   }
   async function syncClub() {
-    if (!svc() || !svc().Club || typeof UTSearchCriteriaDTO === "undefined") { status("Open the Web App and log in first."); return; }
+    if (!svc() || !svc().Club || typeof UTSearchCriteriaDTO === "undefined" || !persona()) { status("Open the Web App and log in first."); return; }
+    await checkLogin();
     const syncId = Date.now();
     try {
       const club = await pageAll(c => svc().Club.search(c), "club");
@@ -201,9 +250,10 @@
   }
   async function syncGallery() {
     if (syncing) return;
-    if (!svc() || !svc().Item || !svc().Item.searchConceptItems || typeof UTSearchCriteriaDTO === "undefined") {
+    if (!svc() || !svc().Item || !svc().Item.searchConceptItems || typeof UTSearchCriteriaDTO === "undefined" || !persona()) {
       status("Open the Web App and log in first."); return;
     }
+    await checkLogin();
     let ids = [];
     try { ids = repos().Item.getStaticData().map(d => d.id); } catch (_) {}
     if (!ids.length) { status("Player database not loaded yet. Open the Club or SBC screen once, then try again."); return; }
@@ -232,7 +282,16 @@
   // ---------- data + catalog ----------
   let cards = [];
   async function reload() {
-    cards = (await H.all()).map(H.effective).filter(c => !c.removed);
+    let list = await H.all();
+    if (pendingFO.size) {
+      const have = list.filter(c => pendingFO.has(c.id));
+      if (have.length) {
+        await H.setOverrides(have.map(c => ({ id: c.id, patch: { firstOwner: true } })));
+        have.forEach(c => pendingFO.delete(c.id)); savePending();
+        list = await H.all();
+      }
+    }
+    cards = list.map(H.effective).filter(c => !c.removed);
   }
 
   function setConf(key) {
@@ -322,7 +381,7 @@
         const lists = qc.getQueryCache().getAll().filter(q => q.queryKey[0] === "galleryPlayers" && Array.isArray(q.state.data)).map(q => q.state.data);
         const ids = [].concat(...lists).filter(p => p && p.isFirstOwner && p.id).map(p => p.id);
         const sig = ids.length + ":" + ids.slice(0, 50).join(",");
-        if (ids.length && sig !== pollLive.foSig) {
+        if (ids.length && sig !== pollLive.foSig && signedIn()) {
           pollLive.foSig = sig;
           H.markFirstOwner(ids).then(n => { if (n) { status(`Imported ${n} first-owner card${n === 1 ? "" : "s"} from FUTNEXT.`); reload().then(() => scheduleRebuild()); } });
         }
@@ -475,6 +534,8 @@
     }
     return {
       v: 1, generatedAt: new Date().toISOString(), prefix, statusText, busy: syncing,
+      account: account ? { id: account.id, name: account.name } : null, signedIn: signedIn(),
+      accounts: Object.keys(known).map(id => ({ id, name: known[id].name || "" })),
       cards: cards.map((c, i) => [c.id, playerName(c), c.rating, c.score, c.league, c.club, c.nation, c.rareflag, c.pos || "",
         (c.positions || []).join(","), c.sm, c.wf, (c.firstOwner ? 1 : 0) | (c.holo ? 2 : 0) | (inClubIds.has(c.id) ? 4 : 0) | (c.foKnown || c.firstOwner ? 8 : 0),
         c.assetId || c.playerId, (c.tier || "")[0] || "", cut(arts[i].p), cut(arts[i].b), cut(arts[i].f), cut(arts[i].s)]),
@@ -497,6 +558,7 @@
     if (!frame) {
       frame = document.createElement("iframe");
       frame.title = "FC 27 Gallery";
+      frame.setAttribute("allow", "clipboard-write; web-share");
       $("#ov").appendChild(frame);
     }
     frame.srcdoc = html;
@@ -505,7 +567,7 @@
     viewerOpen = true;
     $("#ov").classList.add("open");
     $("#fab").style.display = "none";
-    if (!statusText) statusText = cards.length ? sourceLine() : "Welcome! Press Sync to read your club and your full Gallery history (takes a few minutes).";
+    if (!statusText) statusText = !account ? "Log in to the Web App, then press Sync." : cards.length ? sourceLine() : "Welcome! Press Sync to read your club and your full Gallery history (takes a few minutes).";
     await rebuild();
   }
   function closeViewer() {
@@ -520,7 +582,8 @@
     const data = viewerData();
     data.statusText = "";
     const html = window.GalleryViewer.build(data);
-    const name = `FC27 Gallery ${new Date().toISOString().slice(0, 10)}.html`;
+    const who = account && account.name ? " " + account.name.replace(/[^\p{L}\p{N} _.-]/gu, "") : "";
+    const name = `FC27 Gallery${who} ${new Date().toISOString().slice(0, 10)}.html`;
     const href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     const a = document.createElement("a");
     a.href = href; a.download = name; a.click();
@@ -550,12 +613,26 @@
       statusText = `Saved first-owner status for ${m.list.length} card${m.list.length === 1 ? "" : "s"} (${fo} first-owner).`;
       post({ gx: "status", text: statusText, busy: syncing });
     }
+    else if (m.cmd === "account" && m.id && known[m.id] && !persona()) {
+      await useAccount({ id: m.id }); catalogCache = null; await reload(); statusText = ""; status(sourceLine()); scheduleRebuild(0);
+    }
+    else if (m.cmd === "importFO" && Array.isArray(m.ids) && account) {
+      const ids = m.ids.map(String), have = new Set(cards.map(c => c.id));
+      const here = ids.filter(id => have.has(id)), later = ids.filter(id => !have.has(id));
+      if (here.length) await H.setOverrides(here.map(id => ({ id, patch: { firstOwner: true } })));
+      later.forEach(id => pendingFO.add(id)); savePending();
+      await reload();
+      statusText = `Added ${here.length} first-owner mark${here.length === 1 ? "" : "s"} from your other device.` +
+        (later.length ? ` ${later.length} more are for cards this device hasn't seen yet; they'll be applied after a sync.` : "");
+      post({ gx: "status", text: statusText, busy: syncing });
+    }
     else if (m.cmd === "backup") exportBackup();
     else if (m.cmd === "restore") importBackup();
   });
 
   async function exportBackup() {
-    const blob = new Blob([await H.exportJSON()], { type: "application/json" });
+    if (!account) { status("Log in to the Web App first."); return; }
+    const blob = new Blob([await H.exportJSON(account.name)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `fc27-gallery-history-${new Date().toISOString().slice(0, 10)}.json`;
@@ -566,6 +643,7 @@
   function importBackup() {
     const inp = document.createElement("input");
     inp.type = "file"; inp.accept = ".json,application/json";
+    if (!account) { status("Log in to the Web App first."); return; }
     inp.onchange = async () => {
       try { const n = await H.importJSON(await inp.files[0].text()); await reload(); status(`Restored ${n} cards.`); render(); }
       catch (e) { status("Couldn't read that file: " + e.message); }
@@ -573,5 +651,9 @@
     inp.click();
   }
 
-  reload();
+  // Start with the last account used (for offline viewing), then follow whoever signs in.
+  const last = localStorage.getItem(LAST_KEY);
+  (last && known[last] ? useAccount({ id: last }) : Promise.resolve()).then(reload).then(checkLogin);
+  setInterval(checkLogin, 3000);
+  window.__gxOpen = openViewer; // lets the phone bookmark open the Gallery if it's already loaded
 })();

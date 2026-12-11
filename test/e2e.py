@@ -73,12 +73,15 @@ var services = {
       const items = all.slice(c.offset, c.offset + c.count);
       return obs({success:true, status:200, response:{items, retrievedAll: c.offset + c.count >= all.length}}); }
   },
+  User: {getUser: () => ({getSelectedPersona: () => location.search.includes("acct=2") ? {id: 200, name: "OtherGuy"} : {id: 100, name: "MMusa"}})},
   Club: {search(c){ window.__pages=(window.__pages||0)+1; const items = CLUB.slice(c.offset, c.offset+c.count).map(ent);
     return obs({success:true, response:{items, retrievedAll: c.offset + c.count >= CLUB.length}}); }}
 };
 // Fake FUTNEXT: an element whose React fiber exposes a query client holding the live set list.
-setTimeout(() => {
+const fnTimer = setInterval(() => {
   const C = window.GalleryCatalog;
+  if (!C) return; // phone bookmark: wait until it has been tapped
+  clearInterval(fnTimer);
   const byCat = {};
   C.SETS.forEach(x => { (byCat[x.cat] = byCat[x.cat] || []).push({ id: x.id, name: x.name, requiredCards: x.size,
     description: x.menOrWomen ? "Requires Men or Women players" : "",
@@ -119,6 +122,12 @@ HTML = f"""<!doctype html><html><head><meta charset="utf-8"><script>{src('hook.j
 <script>{src('tags.js')}</script><script>{src('catalog.js')}</script><script>{src('solver.js')}</script><script>{src('history.js')}</script><script>{src('viewer.js')}</script><script>{src('app.js')}</script>
 </body></html>"""
 
+# The Web App as a phone sees it with no extension: only the bookmark adds the optimizer.
+BARE = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<h1>Mock Web App</h1>{MOCK}</body></html>"""
+GX = (ROOT / "dist" / "gx.js").read_text()
+BOOKMARK = (ROOT / "dist" / "bookmarklet.txt").read_text().strip()[len("javascript:"):]
+
 BASE = "https://www.ea.com/ea-sports-fc/ultimate-team/web-app/"
 errors = []
 SVG = {
@@ -156,8 +165,17 @@ with sync_playwright() as p:
     hosted["sets"].append({"id": "new-liverpool-legends", "cat": "Premier League / Barclays WSL", "name": "Liverpool Legends", "size": 5,
                            "req": "club:Liverpool", "grades": [10, 1000, 2000, 3000, 4000], "sTokens": 10, "menOrWomen": False})
     ctx.route("https://raw.githubusercontent.com/**", lambda r: r.fulfill(json=hosted, headers={"Access-Control-Allow-Origin": "*"}))
+    # A browser that used an older version (one shared store, no accounts) has a saved card.
+    pg.goto(BASE + "?loggedout=1")
+    pg.evaluate("""() => new Promise(res => { const r = indexedDB.open('fc27-gallery-optimizer', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('cards', { keyPath: 'id' });
+      r.onsuccess = () => { const t = r.result.transaction('cards', 'readwrite'); t.objectStore('cards').put({ id: '999999', name: 'Legacy Card', score: 0 }); t.oncomplete = () => { r.result.close(); res(); }; }; })""")
     pg.goto(BASE)
     pg.wait_for_timeout(500)
+    assert pg.evaluate("GxHistory.account()") == "100"
+    assert pg.evaluate("GxHistory.all().then(a => a.some(c => c.id === '999999'))"), "old cards should move to the first account"
+    pg.evaluate("GxHistory.removeCard('999999')")
+    print("ok  account: signed-in persona detected; cards saved by an older version moved to it")
 
     pg.evaluate("""async () => {
       await new Promise(res => { const x = new XMLHttpRequest(); x.open('GET', '/ut/game/fc27/purchased/items'); x.onload = res; x.send(); });
@@ -275,6 +293,7 @@ with sync_playwright() as p:
         pg.wait_for_timeout(250)
     assert c["firstOwner"] and c.get("foKnown"), c
     print("ok  a first-owner copy seen in the Web App resolves an unknown card automatically")
+    pg.wait_for_timeout(1000)  # let the viewer refresh with that card before clicking on
 
     # Cards tab: an unknown card can be marked first-owner by hand, and unmarked again (back to unknown).
     v.locator("[data-go=cards]").first.click()
@@ -283,7 +302,7 @@ with sync_playwright() as p:
     btn.click()
     assert v.locator(f"button[data-fo='{cid}']").inner_text() == "1st owner"
     v.locator(f"button[data-fo='{cid}']").click()
-    assert v.locator(f"button[data-fo='{cid}']").inner_text() == "1st owner?"
+    t2 = v.locator(f"button[data-fo='{cid}']").inner_text(); assert t2 == "1st owner?", t2
     pg.wait_for_timeout(400)
     ov = pg.evaluate("id => GxHistory.all().then(a => (a.find(c => c.id === id).override || {}))", cid)
     assert "firstOwner" not in ov, ov
@@ -324,7 +343,99 @@ with sync_playwright() as p:
     assert v.locator(".fut").count() == 20 and "Club" in v.locator(".cards").inner_text()
     v.locator("a[data-go=home]").first.click()
     v.locator(".tile.cat").first.wait_for()
+    assert "MMusa" in v.locator("header").inner_text()
     print("ok  logged out: viewer reopens where you left off, from saved history with names")
+
+    # Share code: copy first-owner marks from this computer.
+    pg.goto(BASE); pg.wait_for_timeout(800)
+    marked = pg.evaluate("GxHistory.all().then(a => a.filter(c => c.override && c.override.firstOwner === true).map(c => c.id))")
+    assert marked, "earlier steps marked some first owners by hand"
+    pg.locator("#gx-host #fab").click()
+    v = pg.frame_locator("#gx-host iframe")
+    v.locator("button[data-go=cards]").click()
+    v.locator("button[data-act=sharecode]").click()
+    code = v.locator("#gx-code").input_value()
+    assert code.startswith("GX1:100:"), code
+    v.locator("button[data-act=sharecopy]").click()
+    v.locator("button[data-act=sharecopy]:has-text('Copied')").wait_for()
+    v.locator("button[data-act=mclose]").first.click()
+    print(f"ok  share code for account 100 holds {len(code.split(':')[2].split(','))} first-owner cards")
+
+    # A phone: no extension, just the bookmark tapped on the Web App (with a strict script policy).
+    def bare_route(r):
+        u = r.request.url
+        if "/fut/items/images/" in u: return route(r)
+        if "/ut/game/" in u: return route(r)
+        return r.fulfill(body=BARE, content_type="text/html", headers={"Content-Security-Policy": "script-src 'self' 'unsafe-inline'"})
+    def raw_route(r):
+        if "dist/gx.js" in r.request.url: return r.fulfill(body=GX, content_type="text/plain", headers={"Access-Control-Allow-Origin": "*"})
+        return r.fulfill(json=hosted, headers={"Access-Control-Allow-Origin": "*"})
+    phone = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, accept_downloads=True)
+    phone.route("https://raw.githubusercontent.com/**", raw_route)
+    ph = phone.new_page()
+    ph.on("pageerror", lambda e: errors.append("phone: " + str(e)))
+    ph.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and errors.append("phone: " + m.text))
+    ph.route("https://www.ea.com/**", bare_route)
+    ph.goto(BASE); ph.wait_for_timeout(300)
+    assert ph.evaluate("typeof window.GalleryViewer") == "undefined"
+    ph.evaluate(BOOKMARK)
+    pv = ph.frame_locator("#gx-host iframe")
+    pv.locator("button[data-cmd=syncGallery]").first.wait_for()  # opens straight away
+    assert "MMusa" in pv.locator("header").inner_text()
+    pv.locator("button[data-cmd=syncGallery]").first.click()
+    pv.locator(".status:has-text('Gallery history synced')").wait_for(timeout=60000)
+    ph.screenshot(path=str(ROOT / "test" / "shot_phone_bookmark.png"))
+    ph.evaluate(BOOKMARK)  # tapping again just reopens it
+    assert ph.evaluate("document.querySelectorAll('#gx-host').length") == 1
+    print("ok  phone bookmark: loads the optimizer into the Web App, opens the Gallery, syncs; second tap reopens")
+
+    pv.locator("button[data-go=cards]").click()
+    pv.locator("button[data-act=addcode]").click()
+    pv.locator("#gx-paste").fill("hello")
+    pv.locator("button[data-act=addsave]").click()
+    pv.locator(".err:has-text('share code')").wait_for()
+    pv.locator("#gx-paste").fill(code)
+    pv.locator("button[data-act=addsave]").click()
+    pv.locator(".status:has-text('from your other device')").wait_for()
+    got = ph.evaluate("GxHistory.all().then(a => a.filter(c => c.override && c.override.firstOwner === true).map(c => c.id))")
+    pending = ph.evaluate("JSON.parse(localStorage.getItem('gx-fo-pending-v1:100') || '{}').ids || []")
+    assert set(marked) <= set(got) | set(pending), (marked, pending)
+    later = [x for x in marked if x not in got]
+    assert later, "test expects one marked card the phone hasn't seen"
+    ph.screenshot(path=str(ROOT / "test" / "shot_phone_cards.png"))
+    # The phone sees that card later (e.g. a pack): the shared mark is applied then.
+    ph.evaluate("""async () => { await new Promise(res => { const x = new XMLHttpRequest(); x.open('GET', '/ut/game/fc27/purchased/items'); x.onload = res; x.send(); }); await fetch('/ut/game/fc27/transfermarket?type=player'); }""")
+    ph.wait_for_timeout(1200)
+    got2 = ph.evaluate("GxHistory.all().then(a => a.filter(c => (c.override && c.override.firstOwner === true) || c.firstOwner).map(c => c.id))")
+    assert set(later) <= set(got2), (later, got2)
+    print(f"ok  phone: share code added; {len(marked) - len(later)} marks applied now, {len(later)} applied once the phone saw that card")
+
+    # A different FC account on the phone: separate cards, and the code is refused.
+    ph.goto(BASE + "?acct=2"); ph.wait_for_timeout(300)
+    ph.evaluate(BOOKMARK)
+    pv = ph.frame_locator("#gx-host iframe")
+    pv.locator(".chip.acct:has-text('OtherGuy')").wait_for()
+    assert ph.evaluate("GxHistory.all().then(a => a.length)") == 0
+    pv.locator("button[data-go=cards]").click()
+    pv.locator("button[data-act=addcode]").click()
+    pv.locator("#gx-paste").fill(code)
+    pv.locator("button[data-act=addsave]").click()
+    pv.locator(".err:has-text('different FC account')").wait_for()
+    print("ok  second account: its own empty history; the first account's code is refused")
+
+    # Logged out after using both: shows the last account, and can switch to the other.
+    ph.goto(BASE + "?loggedout=1"); ph.wait_for_timeout(300)
+    ph.evaluate(BOOKMARK)
+    pv = ph.frame_locator("#gx-host iframe")
+    pv.locator(".chip.acct:has-text('OtherGuy')").wait_for()
+    pv.locator("button[data-menu]").click()
+    pv.locator("button[data-cmd=account]:has-text('Show MMusa')").click()
+    pv.locator(".chip.acct:has-text('MMusa')").wait_for()
+    pv.locator("button[data-go=cards]").click()
+    pv.locator("text=cards in your Gallery history").wait_for()
+    assert pv.locator(".fut, .pk, button[data-fo]").count() > 50
+    print("ok  logged out: last account shown; menu switches to the other account's saved cards")
+    phone.close()
     b.close()
 
 if errors:
