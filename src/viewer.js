@@ -388,8 +388,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
         <h2>Bonuses</h2><div class="mut small" style="margin:-4px 0 8px">Tap a bonus to highlight its cards.</div><div class="tags">${tagsHtml || '<span class="mut">None</span>'}</div>
         ${hlTag ? `<div class="hlbar"><span><b>${esc(hlTag.label)}</b>: ${(hlTag.members || []).length} card${(hlTag.members || []).length === 1 ? "" : "s"} highlighted below.</span><button class="btn" data-hl="${esc(hlTag.id)}">Clear</button></div>` : ""}
         <div class="row" style="margin-top:18px"><h2 style="margin:0">Cards to add</h2><span class="spacer"></span>
-          ${s.pool.length > s.size ? `<button class="btn" data-act="resolve" ${calc ? "disabled" : ""}>${calc ? '<span class="spin"></span>Calculating\u2026' : "Re-solve"}</button>`
-            : `<span class="chip allin" title="There's only one possible lineup, so there's nothing to re-solve.">No choice to make: all ${s.pool.length} of your eligible cards go in</span>`}
+          <button class="btn" data-act="resolve" ${calc ? "disabled" : ""}>${calc ? '<span class="spin"></span>Calculating\u2026' : "Re-solve"}</button>
           ${(st.excl[s.k] || []).length ? `<button class="btn" data-act="clearexcl">Clear ${st.excl[s.k].length} excluded</button>` : ""}
           ${ticks ? `<button class="btn" data-act="clearticks">Clear ticks</button>` : ""}</div>
         <div class="mut small" style="margin-top:4px">${s.pool.length <= s.size ? `You have exactly ${s.pool.length} eligible card${s.pool.length === 1 ? "" : "s"} for this ${s.size}-card set, so all of them go in. ` : ""}Tick a card once you've added it in-game. Lock keeps a card in, Exclude keeps it out.</div>
@@ -723,6 +722,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
         recalc(s, after => {
           if (!before || !after) return null;
           const same = before.cards.map(c => c.id).sort().join() === after.cards.map(c => c.id).sort().join();
+          if (s.pool.length <= s.size) return `Re-solved: ${fmt(after.total)} pts. You have exactly ${s.pool.length} eligible card${s.pool.length === 1 ? "" : "s"} for this ${s.size}-card set, so all of them go in and the lineup can't change.`;
           return same && after.total === before.total ? "Re-solved: this is already the best lineup." : `Re-solved: ${fmt(before.total)} \u2192 <b>${fmt(after.total)}</b> pts.`;
         });
         return;
