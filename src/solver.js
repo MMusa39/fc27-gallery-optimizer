@@ -57,9 +57,10 @@
     const parts = detail ? [] : null;
     for (let ti = 0; ti < tags.length; ti++) {
       const t = tags[ti];
-      let count = 0, contrib = 0;
+      let count = 0, contrib = 0, members = null, bestKey;
       if (t.kind === "count") {
         for (const c of set) if (c.m[ti]) { count++; contrib += c.score; }
+        if (detail) members = set.filter(c => c.m[ti]);
       } else if (t.kind === "largest") {
         const cnt = new Map(), sum = new Map();
         for (const c of set) {
@@ -69,24 +70,27 @@
         }
         for (const [key, n] of cnt) {
           const s = sum.get(key);
-          if (n > count || (n === count && s > contrib)) { count = n; contrib = s; }
+          if (n > count || (n === count && s > contrib)) { count = n; contrib = s; bestKey = key; }
         }
+        if (detail) members = set.filter(c => c.k[ti] === bestKey && bestKey !== undefined);
       } else { // distinct
-        const best = new Map();
+        const best = new Map(), who = new Map();
         for (const c of set) {
           const key = c.k[ti]; if (key < 0) continue;
           const b = best.get(key);
-          if (b === undefined || c.score > b) best.set(key, c.score);
+          if (b === undefined || c.score > b) { best.set(key, c.score); who.set(key, c); }
         }
         count = best.size;
         for (const s of best.values()) contrib += s;
+        if (detail) members = [...who.values()];
       }
       const pct = tierPct(t.tiers, count);
       const b = pct ? Math.floor((contrib * pct) / 100) : 0;
       all.push(b);
       if (detail && count > 0) {
         const next = t.tiers.find(([min]) => min > count);
-        parts.push({ id: t.id, label: t.label, count, pct, contrib, bonus: b, nextAt: next ? next[0] : null, nextPct: next ? next[1] : null });
+        parts.push({ id: t.id, label: t.label, count, pct, contrib, bonus: b, nextAt: next ? next[0] : null, nextPct: next ? next[1] : null,
+          members: (members || []).map(c => String(c.src.id)) }); // the cards that count toward this bonus
       }
     }
     const bonus = topSum(all);

@@ -274,13 +274,32 @@ with sync_playwright() as p:
     assert v.locator("#gx-modal .pk.on").count() == 2
     pg.screenshot(path=str(ROOT / "test" / "shot_v_confirm.png"))
     v.locator("button[data-act=confirmsave]").click()
+    v.locator(".calcmsg").wait_for()  # "Calculating..." shows while it re-solves
+    v.locator(".flash:has-text('Saved')").wait_for()
     for _ in range(40):
         st_ = pg.evaluate("ids => GxHistory.all().then(a => ({ fo: a.filter(c => ids.includes(c.id) && c.override && c.override.firstOwner === true).length, other: a.filter(c => c.override && 'firstOwner' in c.override && !ids.includes(c.id)).length }))", first_ids)
         if st_["fo"] == 2: break
         pg.wait_for_timeout(250)
     assert st_["fo"] == 2 and st_["other"] == 0, st_
     after_pts = int(re.search(r"([\d,]+) pts", v.locator(".hero").inner_text()).group(1).replace(",", ""))
+    fl = v.locator(".flash").inner_text()
+    assert "Saved 2 first owners" in fl and f"{after_pts:,}" in fl, fl
+    v.locator("button[data-act=resolve]").click()
+    v.locator("button[data-act=resolve]:has-text('Calculating')").wait_for()
+    v.locator(".flash:has-text('Re-solved')").wait_for()
+    # Bonuses: tap one to highlight the cards that count toward it.
+    tag = v.locator(".tag[data-hl]").first
+    tag_label = tag.inner_text().split("+")[0].strip()
+    tag.click()
+    n_lit = v.locator(".hlon .fut.lit").count()
+    assert n_lit >= 1 and v.locator(".hlbar").count() == 1 and str(n_lit) in v.locator(".hlbar").inner_text()
+    pg.screenshot(path=str(ROOT / "test" / "shot_highlight.png"))
+    v.locator(".hlbar button").click()
+    assert v.locator(".hlon").count() == 0
+    cols = v.locator(".grid.cards").first.evaluate("g => getComputedStyle(g).gridTemplateColumns.split(' ').length")
+    print(f"ok  bonus highlight: '{tag_label}' lights {n_lit} cards, clears again; {cols} cards per row at 1280px")
     print(f"ok  'Mark first owners': {n_unknown} unknown cards, 2 marked first-owner and saved for good; {before_pts:,} -> {after_pts:,} pts")
+    print(f"ok  feedback: '{fl.strip()}' / '{v.locator('.flash').inner_text().strip()}'")
     assert v.locator(".note.scan").count() == 0, "the rest count as not first-owner this session"
     v.locator("button[data-cmd=close]").click(); pg.locator("#gx-host #fab").click()
     v = pg.frame_locator("#gx-host iframe")

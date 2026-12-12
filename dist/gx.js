@@ -603,9 +603,10 @@ if (window.__gxLoaded) { if (window.__gxOpen) window.__gxOpen(); return; }
     const parts = detail ? [] : null;
     for (let ti = 0; ti < tags.length; ti++) {
       const t = tags[ti];
-      let count = 0, contrib = 0;
+      let count = 0, contrib = 0, members = null, bestKey;
       if (t.kind === "count") {
         for (const c of set) if (c.m[ti]) { count++; contrib += c.score; }
+        if (detail) members = set.filter(c => c.m[ti]);
       } else if (t.kind === "largest") {
         const cnt = new Map(), sum = new Map();
         for (const c of set) {
@@ -615,24 +616,27 @@ if (window.__gxLoaded) { if (window.__gxOpen) window.__gxOpen(); return; }
         }
         for (const [key, n] of cnt) {
           const s = sum.get(key);
-          if (n > count || (n === count && s > contrib)) { count = n; contrib = s; }
+          if (n > count || (n === count && s > contrib)) { count = n; contrib = s; bestKey = key; }
         }
+        if (detail) members = set.filter(c => c.k[ti] === bestKey && bestKey !== undefined);
       } else { // distinct
-        const best = new Map();
+        const best = new Map(), who = new Map();
         for (const c of set) {
           const key = c.k[ti]; if (key < 0) continue;
           const b = best.get(key);
-          if (b === undefined || c.score > b) best.set(key, c.score);
+          if (b === undefined || c.score > b) { best.set(key, c.score); who.set(key, c); }
         }
         count = best.size;
         for (const s of best.values()) contrib += s;
+        if (detail) members = [...who.values()];
       }
       const pct = tierPct(t.tiers, count);
       const b = pct ? Math.floor((contrib * pct) / 100) : 0;
       all.push(b);
       if (detail && count > 0) {
         const next = t.tiers.find(([min]) => min > count);
-        parts.push({ id: t.id, label: t.label, count, pct, contrib, bonus: b, nextAt: next ? next[0] : null, nextPct: next ? next[1] : null });
+        parts.push({ id: t.id, label: t.label, count, pct, contrib, bonus: b, nextAt: next ? next[0] : null, nextPct: next ? next[1] : null,
+          members: (members || []).map(c => String(c.src.id)) }); // the cards that count toward this bonus
       }
     }
     const bonus = topSum(all);
@@ -1386,7 +1390,19 @@ h1{font-size:24px;margin:0 0 4px;font-weight:800}h2{font-size:17px;margin:22px 0
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .tag{font-size:12px;border-radius:8px;padding:5px 9px;background:var(--panel);border:1px solid var(--line)}
 .tag b{color:var(--acc)}.tag.off{opacity:.5}.tag .nx{color:var(--mut);font-size:11px;margin-left:4px}
-.cards{grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:18px 12px;margin-top:10px}
+.cards{grid-template-columns:repeat(10,minmax(0,1fr));gap:16px 10px;margin-top:10px}
+.cards .shell{width:100%;max-width:132px}
+@media(max-width:1250px){.cards{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@media(max-width:1000px){.cards{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:760px){.cards{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:520px){.cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.tag[data-hl]{cursor:pointer;transition:border-color .12s}.tag[data-hl]:hover{border-color:var(--acc)}.tag.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset;opacity:1}
+.hlbar{margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:rgba(34,227,195,.08);border:1px solid rgba(34,227,195,.35);border-radius:10px;padding:8px 12px}
+.hlon .fut:not(.lit){opacity:.28;filter:grayscale(.8)}.hlon .fut.lit .shell{filter:drop-shadow(0 0 10px rgba(34,227,195,.75)) drop-shadow(0 6px 10px rgba(0,0,0,.45))}
+.lineup{position:relative}.lineup.calc .grid{opacity:.3;pointer-events:none;filter:blur(1px)}
+.calcmsg{position:sticky;top:40%;z-index:5;margin:10px auto 0;width:max-content;background:var(--panel2);border:1px solid var(--acc);border-radius:10px;padding:10px 16px;font-weight:700}
+.lineup.fresh .grid{animation:fresh .45s ease-out}@keyframes fresh{from{opacity:.2;transform:translateY(6px)}to{opacity:1;transform:none}}
+.flash{animation:fresh .45s ease-out}
 .fut{display:flex;flex-direction:column;align-items:center;gap:5px;position:relative}
 .fut .chk{position:absolute;top:2px;right:8px;z-index:3;width:24px;height:24px;accent-color:var(--acc);cursor:pointer}
 .shell{position:relative;width:132px;aspect-ratio:.72;background:center/contain no-repeat;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7);container-type:inline-size;filter:drop-shadow(0 6px 10px rgba(0,0,0,.45))}
@@ -1431,7 +1447,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
 .bar i.indet{width:40%;animation:ind 1.1s ease-in-out infinite alternate}@keyframes ind{from{margin-left:0}to{margin-left:60%}}
 .menu{position:relative}.menu .pop{position:absolute;right:0;top:110%;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:6px;display:none;z-index:10;min-width:200px}
 .menu.open .pop{display:block}.menu .pop button{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 10px;border-radius:6px}.menu .pop button:hover{background:var(--panel)}
-@media(max-width:700px){header{padding:10px 12px}main{padding:14px}.search{width:100%;order:9}.shell{width:118px}.cards{grid-template-columns:repeat(auto-fill,minmax(122px,1fr))}}
+@media(max-width:700px){header{padding:10px 12px}main{padding:14px}.search{width:100%;order:9}.shell{width:118px}}
 `;
 
   // The viewer app. Runs inside the generated page; `D` is the embedded data.
@@ -1526,10 +1542,28 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
     let route = (() => { try { return JSON.parse(localStorage.getItem("gx-viewer-route") || "null"); } catch (_) { return null; } })() || { v: "home" };
     let q = "";
     // Back always goes one level up (set -> its category -> home; cards -> home), back to where you'd scrolled.
+    let flash = null; // one-line result shown on a set page after Save or Re-solve
+    let hl = null;     // { k, id }: the bonus whose cards are highlighted
+    let busySet = null, freshK = null;
+    // Show "Calculating..." with the old lineup faded, solve, then redraw with a short refresh effect.
+    function recalc(s, message, keepGoing) {
+      busySet = s.k; flash = null; render();
+      setTimeout(() => {
+        delete res[s.k];
+        const after = solve(s, true);
+        busySet = null; freshK = s.k;
+        const msg = message(after);
+        if (msg) flash = { k: s.k, html: msg };
+        if (route.v === "set" && route.k === s.k) render();
+        freshK = null;
+        if (keepGoing) background();
+      }, 60);
+    }
     const scrollAt = {};
     function go(r, y) {
       const m = document.querySelector("main");
       scrollAt[JSON.stringify(route)] = m.scrollTop;
+      if (JSON.stringify(r) !== JSON.stringify(route)) { flash = null; hl = null; }
       route = r; try { localStorage.setItem("gx-viewer-route", JSON.stringify(r)); } catch (_) {}
       render(); m.scrollTop = y || 0;
     }
@@ -1542,10 +1576,10 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
 
     // ---- rendering helpers ----
     const icons = list => list.filter(Boolean).slice(0, 3).map(u => `<img src="${esc(url(u))}" alt="" loading="lazy" onerror="this.remove()">`).join("");
-    function cardHTML(c, s) {
+    function cardHTML(c, s, lit) {
       const a = c.art, dark = c.rareflag <= 1;
       const lk = s && (st.locks[s.k] || []).includes(c.id), done = s && st.ticks[s.k + ":" + c.id];
-      return `<div class="fut${lk ? " locked" : ""}${done ? " done" : ""}" data-id="${esc(c.id)}">
+      return `<div class="fut${lk ? " locked" : ""}${done ? " done" : ""}${lit ? " lit" : ""}" data-id="${esc(c.id)}">
         ${s ? `<input type="checkbox" class="chk" title="Added in-game" data-tick="${esc(c.id)}" ${done ? "checked" : ""}>` : ""}
         <div class="shell${a.s ? "" : " noart " + (c.tier || "")}${dark ? " dark" : ""}${c.holo ? " holo" : ""}"${a.s ? ` style="background-image:url('${esc(a.s)}')"` : ""} title="${esc(c.name)}">
           <div class="ovr">${c.rating}</div><div class="pos">${esc(c.pos || "")}</div>
@@ -1622,8 +1656,11 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
       const next = gi < 4 ? s.grades[gi + 1] : null;
       const fill = i => { if (!r) return 0; const lo = i === 0 ? 0 : s.grades[i - 1], hi = s.grades[i]; return Math.max(0, Math.min(1, (r.total - lo) / Math.max(1, hi - lo))); };
       const ticks = r ? r.cards.filter(c => st.ticks[s.k + ":" + c.id]).length : 0;
+      const hlTag = hl && hl.k === s.k && r ? r.tags.find(t => t.id === hl.id) : null;
+      const hlSet = hlTag ? new Set(hlTag.members || []) : null;
+      const calc = busySet === s.k;
       const tagsHtml = r ? r.tags.filter(t => t.pct > 0 || t.nextAt).sort((a, b) => b.bonus - a.bonus).map(t =>
-        `<span class="tag${t.counted ? "" : " off"}">${esc(t.label)} ${t.pct ? `<b>+${t.pct}%</b> ${t.counted ? "+" + fmt(t.bonus) : "(not counted)"}` : ""}<span class="nx">${t.count} card${t.count === 1 ? "" : "s"}${t.nextAt ? ` \u00b7 ${t.nextAt} \u2192 ${t.nextPct}%` : ""}</span></span>`).join("") : "";
+        `<span class="tag${t.counted ? "" : " off"}${hlTag && hlTag.id === t.id ? " on" : ""}" data-hl="${esc(t.id)}" title="Show the cards that count toward ${esc(t.label)}">${esc(t.label)} ${t.pct ? `<b>+${t.pct}%</b> ${t.counted ? "+" + fmt(t.bonus) : "(not counted)"}` : ""}<span class="nx">${t.count} card${t.count === 1 ? "" : "s"}${t.nextAt ? ` \u00b7 ${t.nextAt} \u2192 ${t.nextPct}%` : ""}</span></span>`).join("") : "";
       return `<div class="wrap">
         <div class="hero"><div class="icons">${icons([s.icon])}</div>
           <div style="flex:1;min-width:220px"><h1>${esc(s.name)}</h1><div class="mut">${esc(s.cat)} \u00b7 Requires ${esc(requirement(s))}</div>
@@ -1631,6 +1668,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
           ${s.sTokens ? `<span class="chip tok">S grade pays ${s.sTokens} tokens</span>` : ""}</div></div>
           ${r ? `<div style="text-align:right"><div class="mut small">${complete ? "Best grade" : "Score so far"}</div><div style="font-size:40px;font-weight:900" class="${gi >= 0 ? "g" + G[gi] : ""}">${complete ? (gi >= 0 ? G[gi] : "\u2013") : ""}</div><div style="font-weight:800">${fmt(r.total)} pts</div></div>` : ""}
         </div>
+        ${flash && flash.k === s.k ? `<div class="note good flash">${flash.html}</div>` : ""}
         ${confirmBanner(s, r, complete)}
         ${!complete ? `<div class="note">You need ${s.size - s.pool.length} more eligible card${s.size - s.pool.length === 1 ? "" : "s"} before this set can be graded. These are the best cards you have for it so far.</div>` : ""}
         ${r ? `<div class="ladder"><div class="track">${s.grades.map((t, i) => `<div class="seg"><i style="width:${(fill(i) * 100).toFixed(1)}%"></i></div>`).join("")}</div>
@@ -1643,13 +1681,15 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
           <div class="stat"><span class="mut small">Added in-game</span><b>${ticks} / ${r.cards.length}</b></div>
         </div>
         ${buyPanel(s, r, gi, complete)}
-        <h2>Bonuses</h2><div class="tags">${tagsHtml || '<span class="mut">None</span>'}</div>
+        <h2>Bonuses</h2><div class="mut small" style="margin:-4px 0 8px">Tap a bonus to highlight its cards.</div><div class="tags">${tagsHtml || '<span class="mut">None</span>'}</div>
+        ${hlTag ? `<div class="hlbar"><span><b>${esc(hlTag.label)}</b>: ${(hlTag.members || []).length} card${(hlTag.members || []).length === 1 ? "" : "s"} highlighted below.</span><button class="btn" data-hl="${esc(hlTag.id)}">Clear</button></div>` : ""}
         <div class="row" style="margin-top:18px"><h2 style="margin:0">Cards to add</h2><span class="spacer"></span>
-          <button class="btn" data-act="resolve">Re-solve</button>
+          ${s.pool.length > s.size ? `<button class="btn" data-act="resolve" ${calc ? "disabled" : ""}>${calc ? '<span class="spin"></span>Calculating\u2026' : "Re-solve"}</button>` : ""}
           ${(st.excl[s.k] || []).length ? `<button class="btn" data-act="clearexcl">Clear ${st.excl[s.k].length} excluded</button>` : ""}
           ${ticks ? `<button class="btn" data-act="clearticks">Clear ticks</button>` : ""}</div>
-        <div class="mut small" style="margin-top:4px">Tick a card once you've added it in-game. Lock keeps a card in, Exclude keeps it out.</div>
-        <div class="grid cards">${r.cards.map(c => cardHTML(c, s)).join("")}</div>` : `<div class="empty">You don't have any eligible cards for this set yet.</div>${buyPanel(s, null, -1, false)}`}
+        <div class="mut small" style="margin-top:4px">${s.pool.length <= s.size ? `You have exactly ${s.pool.length} eligible card${s.pool.length === 1 ? "" : "s"} for this ${s.size}-card set, so all of them go in. ` : ""}Tick a card once you've added it in-game. Lock keeps a card in, Exclude keeps it out.</div>
+        <div class="lineup${calc ? " calc" : ""}${freshK === s.k ? " fresh" : ""}">${calc ? '<div class="calcmsg"><span class="spin"></span>Calculating the best lineup\u2026</div>' : ""}
+          <div class="grid cards${hlSet ? " hlon" : ""}">${r.cards.map(c => cardHTML(c, s, hlSet && hlSet.has(c.id))).join("")}</div></div>` : `<div class="empty">You don't have any eligible cards for this set yet.</div>${buyPanel(s, null, -1, false)}`}
       </div>`;
     }
     function pageCards() {
@@ -1713,14 +1753,18 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
     function saveConfirm(s) {
       const shown = confirm.showAll ? unknownFor(s) : unknownFor(s).slice(0, 60);
       const patches = shown.filter(({ c }) => confirm.picked.has(c.id)).map(({ c }) => ({ id: c.id, patch: { firstOwner: true } }));
+      const before = res[s.k] && res[s.k].r ? res[s.k].r.total : null;
       shown.filter(({ c }) => !confirm.picked.has(c.id)).forEach(({ c }) => sessionNo.add(c.id));
       saveSession();
       patches.forEach(p => { st.over[p.id] = Object.assign({}, st.over[p.id], p.patch); });
       save(); applyOverrides();
       if (embedded) window.parent.postMessage({ gx: "cmd", cmd: "overrides", list: patches }, "*");
-      for (const k in res) delete res[k];
+      for (const k in res) if (k !== s.k) delete res[k];
       queue.length = 0; sets.forEach(x => x.pool.length && queue.push(x.k));
-      confirm = null; modal(null); render();
+      confirm = null; modal(null);
+      const n = patches.length, rest = shown.length - n;
+      recalc(s, after => `Saved ${n} first owner${n === 1 ? "" : "s"}${rest ? `; ${rest} other${rest === 1 ? "" : "s"} count${rest === 1 ? "s" : ""} as not first-owner this session` : ""}.` +
+        (before != null && after ? ` Score ${fmt(before)} \u2192 <b>${fmt(after.total)}</b> pts.` : ""), true);
     }
 
     // ---- cheapest way to reach a grade (your cards + cards to buy) ----
@@ -1878,7 +1922,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
     }
 
     document.addEventListener("click", e => {
-      const t = e.target.closest("[data-go],[data-cat],[data-set],[data-cmd],[data-menu],[data-act],[data-lock],[data-excl],[data-tick],[data-fo],[data-pick],[data-tgt]");
+      const t = e.target.closest("[data-go],[data-cat],[data-set],[data-cmd],[data-menu],[data-act],[data-lock],[data-excl],[data-tick],[data-fo],[data-pick],[data-tgt],[data-hl]");
       document.querySelectorAll(".menu.open").forEach(m => { if (!t || !m.contains(t)) m.classList.remove("open"); });
       if (!t) return;
       if (t.dataset.menu !== undefined) { t.parentElement.classList.toggle("open"); return; }
@@ -1915,7 +1959,16 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
       const toggle = (map, id) => { const a = map[s.k] = map[s.k] || []; const i = a.indexOf(id); if (i >= 0) a.splice(i, 1); else a.push(id); };
       if (t.dataset.lock) { toggle(st.locks, t.dataset.lock); save(); delete res[s.k]; render(); return; }
       if (t.dataset.excl) { toggle(st.excl, t.dataset.excl); st.locks[s.k] = (st.locks[s.k] || []).filter(x => x !== t.dataset.excl); save(); delete res[s.k]; render(); return; }
-      if (t.dataset.act === "resolve") { delete res[s.k]; render(); return; }
+      if (t.dataset.act === "resolve") {
+        const before = res[s.k] && res[s.k].r;
+        recalc(s, after => {
+          if (!before || !after) return null;
+          const same = before.cards.map(c => c.id).sort().join() === after.cards.map(c => c.id).sort().join();
+          return same && after.total === before.total ? "Re-solved: this is already the best lineup." : `Re-solved: ${fmt(before.total)} \u2192 <b>${fmt(after.total)}</b> pts.`;
+        });
+        return;
+      }
+      if (t.dataset.hl !== undefined) { hl = hl && hl.k === s.k && hl.id === t.dataset.hl ? null : { k: s.k, id: t.dataset.hl }; render(); return; }
       if (t.dataset.tgt !== undefined) { cheap[s.k] = Object.assign(cheap[s.k] || {}, { g: +t.dataset.tgt, error: null }); render(); return; }
       if (t.dataset.act === "cheap") { startCheap(s); return; }
       if (t.dataset.act === "clearexcl") { st.excl[s.k] = []; save(); delete res[s.k]; render(); return; }
