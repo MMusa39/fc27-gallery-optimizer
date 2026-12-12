@@ -363,7 +363,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
     function pageCards() {
       const list = cards.filter(c => !q || c.name.toLowerCase().includes(q)).sort((a, b) => b.score - a.score);
       return `<div class="wrap"><h1>Your cards</h1><div class="mut">${fmt(cards.length)} cards in your Gallery history${q ? ` \u00b7 ${list.length} match` : ""}. Showing the top ${Math.min(list.length, 240)} by Gallery score. Click a card's first-owner label to change it.</div>
-        ${unknownFO ? `<div class="note">${unknownFO} card${unknownFO === 1 ? "" : "s"} left your club before the extension could see who packed them (\u201c1st owner?\u201d). In-game, first-owner cards show a small triangle badge.
+        ${unknownFO ? `<div class="note">${unknownFO} card${unknownFO === 1 ? "" : "s"} have an unknown first-owner status (\u201c1st owner?\u201d): the extension hasn't seen a first-owner copy of them. The Gallery counts a card as first-owner if you ever packed it, even if the copy you have now was bought. In-game, first-owner cards show a small triangle badge.
           Mark the first-owner ones from a set's page (\u201cMark first owners\u201d), or click a card's label here.</div>` : ""}
         <div class="note scan"><b>Using a phone and a computer?</b> Each device keeps its own first-owner marks. Copy a share code here and add it on your other device (signed in to the same FC account) to bring them across.
           <div class="row" style="margin-top:10px"><button class="btn" data-act="sharecode">Copy share code</button><button class="btn" data-act="addcode">Add code from another device</button></div></div>
@@ -384,7 +384,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
       const unknown = unknownFor(s);
       if (!unknown.length) return "";
       const inLineup = unknown.filter(u => u.inLineup).length;
-      return `<div class="note scan"><b>${unknown.length} eligible card${unknown.length === 1 ? "" : "s"} for this set ${unknown.length === 1 ? "has" : "have"} an unknown first-owner status</b>${inLineup ? ` (${inLineup} in the lineup below)` : ""}. They left your club before the extension could see who packed them, so they're counted without the First Owner bonus.
+      return `<div class="note scan"><b>${unknown.length} eligible card${unknown.length === 1 ? "" : "s"} for this set ${unknown.length === 1 ? "has" : "have"} an unknown first-owner status</b>${inLineup ? ` (${inLineup} in the lineup below)` : ""}. The extension hasn't seen a first-owner copy of them (the Gallery counts a card you ever packed, even if the copy you have now was bought), so they're counted without the First Owner bonus.
         <div style="margin-top:6px">Check them in the game's Gallery (first-owner cards show a small triangle with a 1) and mark the ones that are. The rest count as not first-owner for this session.</div>
         <div class="row" style="margin-top:10px"><button class="btn pri" data-act="confirm">Mark first owners</button></div></div>`;
     }
@@ -407,7 +407,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
             ${pickTile(c)}<div class="pills">${inLineup ? '<span class="pill club">In lineup</span>' : ""}<span class="pill ${confirm.picked.has(c.id) ? "fo" : "unk"}">${confirm.picked.has(c.id) ? "1st owner" : "Not 1st owner"}</span></div></div>`).join("")}</div>
         ${list.length > shown.length ? `<div class="row" style="justify-content:center;margin-top:10px"><button class="btn" data-act="showall">Show all ${list.length} cards</button></div>` : ""}
         <div class="row" style="margin-top:14px;position:sticky;bottom:-20px;background:var(--panel);padding:10px 0">
-          <span class="mut small">${n} first-owner \u00b7 ${shown.length - n} not (for this session)</span><span class="spacer"></span>
+          <span class="mut small">${n} first-owner \u00b7 ${list.length - n} not (for this session${list.length > shown.length ? `, including the ${list.length - shown.length} not shown` : ""})</span><span class="spacer"></span>
           <button class="btn" data-act="mclose">Cancel</button><button class="btn pri" data-act="confirmsave">Save</button></div>`);
     }
     function pickTile(c) {
@@ -419,7 +419,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
         <div class="ic">${a.f ? `<img src="${esc(a.f)}" alt="" onerror="this.remove()">` : ""}${a.b ? `<img src="${esc(a.b)}" alt="" onerror="this.remove()">` : ""}</div></div>`;
     }
     function saveConfirm(s) {
-      const shown = confirm.showAll ? unknownFor(s) : unknownFor(s).slice(0, 60);
+      const shown = unknownFor(s); // unmarked cards, shown or not, count as not first-owner this session
       const patches = shown.filter(({ c }) => confirm.picked.has(c.id)).map(({ c }) => ({ id: c.id, patch: { firstOwner: true } }));
       const before = res[s.k] && res[s.k].r ? res[s.k].r.total : null;
       shown.filter(({ c }) => !confirm.picked.has(c.id)).forEach(({ c }) => sessionNo.add(c.id));

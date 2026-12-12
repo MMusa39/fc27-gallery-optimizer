@@ -53,11 +53,14 @@ function UTSearchCriteriaDTO(){this.count=21;this.offset=0;this.defId=[];}
 var SearchCategory = {ANY: "any"};
 // Mock item factory: like the real one, it drops isCollected from the raw JSON.
 function UTItemEntityFactory(){}
-UTItemEntityFactory.prototype.createItem = function(t){ const e = Object.assign({}, t); delete e.isCollected; e.isPlayer=()=>true; e.isLimitedUse=()=>false; return e; };
+UTItemEntityFactory.prototype.createItem = function(t){ const e = Object.assign({}, t); delete e.isCollected; e.isPlayer=()=>true; e.isLimitedUse=()=>false;
+  const sm = t.skillMoves, wf = t.weakFoot; delete e.skillMoves; delete e.weakFoot; e.getSkillMoves = () => sm; e.getWeakFoot = () => wf; return e; };
 const TEAMS = %(teams)s, LEAGUES = %(leagues)s, CLUB = %(club)s;
 const names = {};
 CLUB.forEach(c => names[c.definitionId & 16777215] = c.name);
-function ent(c){ return Object.assign({isPlayer:()=>true,isLimitedUse:()=>false}, c); }
+// Like the real Web App: skill moves and weak foot only through getSkillMoves() / getWeakFoot().
+function ent(c){ const e = Object.assign({isPlayer:()=>true,isLimitedUse:()=>false}, c); const sm = c.skillMoves, wf = c.weakFoot;
+  delete e.skillMoves; delete e.weakFoot; e.getSkillMoves = () => sm; e.getWeakFoot = () => wf; return e; }
 // Cards the user has never owned (the rest of the player database), varied so some are worth buying.
 function marketDef(id){ const r = 70 + id %% 19, team = [1, 9, 5, 73, 219][id %% 5], pos = [0,5,7,3,10,14,18,16,12,25,27,23][id %% 12];
   return {definitionId:id, rating:r, teamId:team, leagueId:TEAMS[team][1], nationId:[14,18,21,27,54][(id >> 3) %% 5], rareflag: id %% 7 === 0 ? 3 : 1,
@@ -214,6 +217,8 @@ with sync_playwright() as p:
     unique_club = len({c["definitionId"] for c in club_items})
     total = pg.evaluate("GxHistory.all().then(a => a.length)")
     assert total == 13 + unique_club + 8, total
+    smwf = pg.evaluate("GxHistory.all().then(a => ({ n: a.length, zero: a.filter(c => !c.sm || !c.wf).length, sold: a.filter(c => /^Sold/.test(c.name || '')).map(c => [c.sm, c.wf]) }))")
+    assert smwf["zero"] == 0 and all(x == [4, 4] for x in smwf["sold"]), smwf  # Skilled / Ambidextrous need these
     print(f"ok  Sync (club + Gallery history) from the viewer: {total} cards in history")
 
     v.locator(".tile.cat").first.wait_for()
@@ -268,7 +273,7 @@ with sync_playwright() as p:
     v.locator("button[data-act=confirm]").click()
     tiles = v.locator("#gx-modal .pk")
     tiles.first.wait_for()
-    n_unknown = tiles.count()
+    n_unknown = int(re.search(r"(\d+) eligible card", banner.inner_text()).group(1))  # list shows up to 60 at first
     first_ids = [tiles.nth(i).get_attribute("data-pick") for i in range(2)]
     tiles.nth(0).click(); v.locator("#gx-modal .pk").nth(1).click()
     assert v.locator("#gx-modal .pk.on").count() == 2
@@ -317,7 +322,7 @@ with sync_playwright() as p:
     assert rb.count() == 1 and f"{n_unknown - 2} eligible card" in rb.inner_text(), rb.all_inner_texts()
     v2.locator("button[data-act=confirm]").click()
     listed = [e.get_attribute("data-pick") for e in v2.locator("#gx-modal .pk").element_handles()]
-    assert len(listed) == n_unknown - 2 and not set(first_ids) & set(listed)
+    assert len(listed) == min(60, n_unknown - 2) and not set(first_ids) & set(listed)
     p2.close()
     print(f"ok  next session: the {n_unknown - 2} unticked cards are unknown again; the 2 first-owner cards are never asked again")
 

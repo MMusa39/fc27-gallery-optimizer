@@ -145,8 +145,9 @@
       rareflag: e.rareflag || 0,
       pos: posName(e.preferredPosition),
       positions: posList(e.preferredPosition, e.possiblePositions),
-      sm: e.skillMoves || 0,
-      wf: e.weakFoot || 0,
+      // The Web App only exposes these through methods (1-5 stars), as FUTNEXT reads them too.
+      sm: (typeof e.getSkillMoves === "function" ? Number(e.getSkillMoves()) : Number(e.skillMoves)) || 0,
+      wf: (typeof e.getWeakFoot === "function" ? Number(e.getWeakFoot()) : Number(e.weakFoot)) || 0,
       firstOwner,
       foKnown: !concept || !!market, // EA's Gallery-history search doesn't say who packed a card; bought cards never are
       // EA calls holographic cards "foil": getFoilSubtype() is -1 for normal cards, >= 0 for holo.
@@ -243,7 +244,9 @@
     const o = Object.assign({}, c.override || {});
     if (o.firstOwner !== true) { delete o.firstOwner; delete o.foAt; } // only "first-owner" is ever saved by hand
     const e = Object.assign({}, c, o);
-    if (o.firstOwner === true) e.foKnown = true;
+    // Only a first-owner copy settles it. The Gallery remembers a definition you once packed even if the
+    // copy you hold now (or saw) was bought, so "not first-owner" is never taken as known from game data.
+    e.foKnown = !!e.firstOwner;
     return e;
   }
 

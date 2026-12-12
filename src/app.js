@@ -386,6 +386,9 @@
         const sig = ids.length + ":" + ids.slice(0, 50).join(",");
         if (ids.length && sig !== pollLive.foSig && signedIn()) {
           pollLive.foSig = sig;
+          // Cards not in the history yet (the Gallery sync hasn't reached them) are tried again next time.
+          const have = new Set(cards.map(c => c.id));
+          if (ids.some(id => !have.has(String(id)))) pollLive.foSig = null;
           H.markFirstOwner(ids).then(n => { if (n) { status(`Imported ${n} first-owner card${n === 1 ? "" : "s"} from FUTNEXT.`); reload().then(() => scheduleRebuild()); } });
         }
       } catch (_) {}
