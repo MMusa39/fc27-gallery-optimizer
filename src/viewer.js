@@ -67,7 +67,12 @@ h1{font-size:24px;margin:0 0 4px;font-weight:800}h2{font-size:17px;margin:22px 0
 .tag[data-hl]{cursor:pointer;transition:border-color .12s}.tag[data-hl]:hover{border-color:var(--acc)}.tag.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset;opacity:1}
 .hlbar{margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:rgba(34,227,195,.08);border:1px solid rgba(34,227,195,.35);border-radius:10px;padding:8px 12px}
 .hlon .fut:not(.lit){opacity:.28;filter:grayscale(.8)}.hlon .fut.lit .shell{filter:drop-shadow(0 0 10px rgba(34,227,195,.75)) drop-shadow(0 6px 10px rgba(0,0,0,.45))}
-.lineup{position:relative}.lineup.calc .grid{opacity:.3;pointer-events:none;filter:blur(1px)}
+.lineup{position:relative}
+.ordbar{margin-top:10px;gap:10px;flex-wrap:wrap;align-items:center}
+.ordseg{display:flex;gap:3px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:3px}.ordseg button{background:none;border:0;color:var(--mut);border-radius:7px;padding:5px 10px;font-weight:600;font-size:12px;cursor:pointer}.ordseg button.on{background:var(--panel2);color:var(--fg)}
+.fut .drag{position:absolute;top:0;left:4px;z-index:3;width:26px;height:30px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#cfe3f7;background:rgba(10,18,30,.7);border-radius:7px;cursor:grab;touch-action:none;user-select:none}
+.fut.dragging{opacity:.25}.fut.ghost{position:fixed;z-index:50;pointer-events:none;transform:rotate(-2deg) scale(1.04);opacity:.95}
+.repl{font-size:10.5px;font-weight:700;color:#ffd36b;background:#3a2d12;border-radius:8px;padding:2px 7px;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lineup.calc .grid{opacity:.3;pointer-events:none;filter:blur(1px)}
 .calcmsg{position:sticky;top:40%;z-index:5;margin:10px auto 0;width:max-content;background:var(--panel2);border:1px solid var(--acc);border-radius:10px;padding:10px 16px;font-weight:700}
 .lineup.fresh .grid{animation:fresh .45s ease-out}@keyframes fresh{from{opacity:.2;transform:translateY(6px)}to{opacity:1;transform:none}}
 .flash{animation:fresh .45s ease-out}
@@ -128,6 +133,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
     let st = {};
     try { st = JSON.parse(localStorage.getItem(STATE_KEY) || "{}"); } catch (_) {}
     st.locks = st.locks || {}; st.excl = st.excl || {}; st.ticks = st.ticks || {}; st.over = st.over || {};
+    st.order = st.order || {}; // set key -> { mode: "game" } or { mode: "manual", ids: [...] }
     for (const k in D.conf || {}) {
       if (!st.locks[k] && D.conf[k].locked && D.conf[k].locked.length) st.locks[k] = D.conf[k].locked.slice();
       if (!st.excl[k] && D.conf[k].excluded && D.conf[k].excluded.length) st.excl[k] = D.conf[k].excluded.slice();
@@ -244,11 +250,39 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
 
     // ---- rendering helpers ----
     const icons = list => list.filter(Boolean).slice(0, 3).map(u => `<img src="${esc(url(u))}" alt="" loading="lazy" onerror="this.remove()">`).join("");
-    function cardHTML(c, s, lit) {
+    // ---- lineup order ----
+    // The game's Autocomplete fills the set with your highest-scoring cards, highest first, and a swap
+    // puts the new card in the old card's slot. "Game order" mirrors that: cards Autocomplete already
+    // picked keep their slot; each card to add goes into the slot of a card it replaces.
+    const gameRank = (a, b) => b.score - a.score || Number(a.id) - Number(b.id);
+    function gameSlots(s, cardsIn) {
+      // Ties: the game puts the lower player id (definition id) first.
+      const byScore = gameRank;
+      const auto = [...s.pool].sort(byScore).slice(0, s.size);
+      const inLineup = new Set(cardsIn.map(c => c.id)), inAuto = new Set(auto.map(c => c.id));
+      const adds = cardsIn.filter(c => !inAuto.has(c.id)).sort(byScore);
+      const out = [], replaces = {};
+      for (const a of auto) {
+        if (inLineup.has(a.id)) out.push(a);
+        else { const n = adds.shift(); if (n) { out.push(n); replaces[n.id] = a; } }
+      }
+      return { cards: out.concat(adds), replaces };
+    }
+    function arranged(s, r) {
+      const o = st.order[s.k];
+      if (o && o.mode === "game") return gameSlots(s, r.cards);
+      if (o && o.mode === "manual" && Array.isArray(o.ids)) {
+        const pos = new Map(o.ids.map((id, i) => [id, i]));
+        return { cards: [...r.cards].sort((a, b) => (pos.has(a.id) ? pos.get(a.id) : 1e9) - (pos.has(b.id) ? pos.get(b.id) : 1e9) || b.score - a.score), replaces: o.replaces || {} };
+      }
+      return { cards: [...r.cards].sort(gameRank), replaces: {} };
+    }
+
+    function cardHTML(c, s, lit, replaced) {
       const a = c.art, dark = c.rareflag <= 1;
       const lk = s && (st.locks[s.k] || []).includes(c.id), done = s && st.ticks[s.k + ":" + c.id];
       return `<div class="fut${lk ? " locked" : ""}${done ? " done" : ""}${lit ? " lit" : ""}" data-id="${esc(c.id)}">
-        ${s ? `<input type="checkbox" class="chk" title="Added in-game" data-tick="${esc(c.id)}" ${done ? "checked" : ""}>` : ""}
+        ${s ? `<input type="checkbox" class="chk" title="Added in-game" data-tick="${esc(c.id)}" ${done ? "checked" : ""}><span class="drag" data-drag="${esc(c.id)}" title="Drag to move">\u2807</span>` : ""}
         <div class="shell${a.s ? "" : " noart " + (c.tier || "")}${dark ? " dark" : ""}${c.holo ? " holo" : ""}"${a.s ? ` style="background-image:url('${esc(a.s)}')"` : ""} title="${esc(c.name)}">
           <div class="ovr">${c.rating}</div><div class="pos">${esc(c.pos || "")}</div>
           ${a.p ? `<img class="face" src="${esc(a.p)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ""}
@@ -256,6 +290,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
           <div class="ic">${a.f ? `<img src="${esc(a.f)}" alt="" onerror="this.remove()">` : ""}${a.b ? `<img src="${esc(a.b)}" alt="" onerror="this.remove()">` : ""}</div>
         </div>
         <div class="pills">${!s ? `<button class="pill ${c.firstOwner ? "fo" : "unk"}" data-fo="${esc(c.id)}" title="${c.firstOwner && !(st.over[c.id] && st.over[c.id].firstOwner) ? "First-owner according to the game" : "Click to change"}">${c.firstOwner ? "1st owner" : c.sessionNo ? "Not 1st owner (this session)" : c.foKnown ? "Not 1st owner" : "1st owner?"}</button>` : c.firstOwner ? `<span class="pill fo">1st owner${c.foKnown ? "" : "?"}</span>` : !c.foKnown ? '<span class="pill unk">1st owner?</span>' : ""}${c.holo ? '<span class="pill holo">Holo</span>' : ""}${c.inClub ? '<span class="pill club">In club</span>' : '<span class="pill past">Gallery only</span>'}</div>
+        ${replaced ? `<div class="repl" title="In the game, swap this card in for ${esc(replaced.name)}">\u21c4 replaces ${esc(replaced.name)} (${replaced.rating})</div>` : ""}
         ${s ? `<div class="acts"><button data-lock="${esc(c.id)}" class="${lk ? "on" : ""}">${lk ? "Locked" : "Lock"}</button><button data-excl="${esc(c.id)}">Exclude</button></div>` : ""}
       </div>`;
     }
@@ -357,7 +392,11 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
           ${ticks ? `<button class="btn" data-act="clearticks">Clear ticks</button>` : ""}</div>
         <div class="mut small" style="margin-top:4px">${s.pool.length <= s.size ? `You have exactly ${s.pool.length} eligible card${s.pool.length === 1 ? "" : "s"} for this ${s.size}-card set, so all of them go in. ` : ""}Tick a card once you've added it in-game. Lock keeps a card in, Exclude keeps it out.</div>
         <div class="lineup${calc ? " calc" : ""}${freshK === s.k ? " fresh" : ""}">${calc ? '<div class="calcmsg"><span class="spin"></span>Calculating the best lineup\u2026</div>' : ""}
-          <div class="grid cards${hlSet ? " hlon" : ""}">${r.cards.map(c => cardHTML(c, s, hlSet && hlSet.has(c.id))).join("")}</div></div>` : `<div class="empty">You don't have any eligible cards for this set yet.</div>${buyPanel(s, null, -1, false)}`}
+          ${(() => { const o = st.order[s.k] || {}, ar = arranged(s, r), nrep = Object.keys(ar.replaces).filter(id => ar.cards.some(c => c.id === id)).length;
+            return `<div class="row ordbar"><span class="mut small">Order:</span>
+              <div class="ordseg"><button data-order="score" class="${!o.mode ? "on" : ""}">By score</button><button data-order="game" class="${o.mode === "game" ? "on" : ""}">Game order</button>${o.mode === "manual" ? '<button class="on" disabled>Custom</button>' : ""}</div>
+              <span class="mut small">${o.mode === "game" ? (nrep ? `Start from the game's Autocomplete, then swap in the ${nrep} card${nrep === 1 ? "" : "s"} marked \u21c4 in the same spot.` : "Same cards as the game's Autocomplete.") : "Drag a card by its \u2807 handle to move it."}</span></div>
+            <div class="grid cards${hlSet ? " hlon" : ""}" data-grid="${esc(s.k)}">${ar.cards.map(c => cardHTML(c, s, hlSet && hlSet.has(c.id), ar.replaces[c.id])).join("")}</div>`; })()}</div>` : `<div class="empty">You don't have any eligible cards for this set yet.</div>${buyPanel(s, null, -1, false)}`}
       </div>`;
     }
     function pageCards() {
@@ -508,6 +547,56 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
       if (cs && cs.busy && !m.error && s) computeCheap(s); else render();
     });
 
+    // ---- drag to reorder the lineup ----
+    let drag = null;
+    document.addEventListener("pointerdown", e => {
+      const h = e.target.closest("[data-drag]");
+      if (!h || route.v !== "set") return;
+      const tile = h.closest(".fut"), grid = h.closest("[data-grid]");
+      if (!tile || !grid) return;
+      e.preventDefault();
+      const rect = tile.getBoundingClientRect();
+      const ghost = tile.cloneNode(true);
+      ghost.classList.add("ghost");
+      Object.assign(ghost.style, { width: rect.width + "px", left: rect.left + "px", top: rect.top + "px" });
+      document.body.appendChild(ghost);
+      tile.classList.add("dragging");
+      drag = { id: tile.dataset.id, tile, grid, ghost, dx: e.clientX - rect.left, dy: e.clientY - rect.top, pid: e.pointerId };
+      try { h.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    document.addEventListener("pointermove", e => {
+      if (!drag || e.pointerId !== drag.pid) return;
+      e.preventDefault();
+      drag.ghost.style.left = e.clientX - drag.dx + "px"; drag.ghost.style.top = e.clientY - drag.dy + "px";
+      // Move the placeholder in front of (or after) the card under the pointer.
+      drag.ghost.style.display = "none";
+      const over = document.elementFromPoint(e.clientX, e.clientY);
+      drag.ghost.style.display = "";
+      const t = over && over.closest(".fut");
+      if (t && t !== drag.tile && t.parentElement === drag.grid) {
+        const r = t.getBoundingClientRect();
+        drag.grid.insertBefore(drag.tile, e.clientX > r.left + r.width / 2 ? t.nextSibling : t);
+      }
+      // Scroll when dragging near the top or bottom.
+      const m = document.querySelector("main"), mr = m.getBoundingClientRect();
+      if (e.clientY < mr.top + 50) m.scrollTop -= 12; else if (e.clientY > mr.bottom - 50) m.scrollTop += 12;
+    }, { passive: false });
+    function endDrag(e) {
+      if (!drag || (e && e.pointerId !== drag.pid)) return;
+      const { grid, ghost, tile } = drag; drag = null;
+      ghost.remove(); tile.classList.remove("dragging");
+      const s = sets.find(x => x.k === grid.dataset.grid);
+      if (!s) return;
+      const ids = [...grid.querySelectorAll(".fut")].map(el => el.dataset.id);
+      // Keep the "replaces" labels from game order when switching to a custom order.
+      const was = res[s.k] && res[s.k].r ? arranged(s, res[s.k].r).replaces : {};
+      const replaces = {}; for (const id in was) replaces[id] = was[id];
+      st.order[s.k] = { mode: "manual", ids, replaces };
+      save(); render();
+    }
+    document.addEventListener("pointerup", endDrag);
+    document.addEventListener("pointercancel", endDrag);
+
     // ---- moving first-owner marks between devices (same FC account) ----
     function shareCode() {
       const ids = cards.filter(c => c.firstOwner && /^\d+$/.test(c.id)).map(c => Number(c.id).toString(36));
@@ -590,7 +679,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
     }
 
     document.addEventListener("click", e => {
-      const t = e.target.closest("[data-go],[data-cat],[data-set],[data-cmd],[data-menu],[data-act],[data-lock],[data-excl],[data-tick],[data-fo],[data-pick],[data-tgt],[data-hl]");
+      const t = e.target.closest("[data-go],[data-cat],[data-set],[data-cmd],[data-menu],[data-act],[data-lock],[data-excl],[data-tick],[data-fo],[data-pick],[data-tgt],[data-hl],[data-order]");
       document.querySelectorAll(".menu.open").forEach(m => { if (!t || !m.contains(t)) m.classList.remove("open"); });
       if (!t) return;
       if (t.dataset.menu !== undefined) { t.parentElement.classList.toggle("open"); return; }
@@ -639,6 +728,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
       if (t.dataset.hl !== undefined) { hl = hl && hl.k === s.k && hl.id === t.dataset.hl ? null : { k: s.k, id: t.dataset.hl }; render(); return; }
       if (t.dataset.tgt !== undefined) { cheap[s.k] = Object.assign(cheap[s.k] || {}, { g: +t.dataset.tgt, error: null }); render(); return; }
       if (t.dataset.act === "cheap") { startCheap(s); return; }
+      if (t.dataset.order) { if (t.dataset.order === "score") delete st.order[s.k]; else st.order[s.k] = { mode: "game" }; save(); render(); return; }
       if (t.dataset.act === "clearexcl") { st.excl[s.k] = []; save(); delete res[s.k]; render(); return; }
       if (t.dataset.act === "clearticks") { Object.keys(st.ticks).filter(x => x.startsWith(s.k + ":")).forEach(x => delete st.ticks[x]); save(); render(); return; }
     });

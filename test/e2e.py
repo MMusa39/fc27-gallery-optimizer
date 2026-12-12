@@ -307,6 +307,33 @@ with sync_playwright() as p:
     print(f"ok  bonus highlight: '{tag_label}' lights {n_lit} cards, clears again; {cols} cards per row at 1280px")
     print(f"ok  'Mark first owners': {n_unknown} unknown cards, 2 marked first-owner and saved for good; {before_pts:,} -> {after_pts:,} pts")
     print(f"ok  feedback: '{fl.strip()}' / '{v.locator('.flash').inner_text().strip()}'")
+    # Order: "Game order" mirrors Autocomplete's slots; drag a card to reorder; the order is saved.
+    v.locator("button[data-order=game]").click()
+    names = lambda: [t.split("\n") for t in v.locator("[data-grid] .fut").all_inner_texts()]
+    game = v.locator("[data-grid] .fut")
+    n = game.count(); n_rep = v.locator("[data-grid] .repl").count()
+    info = v.locator("[data-grid]").evaluate("""g => [...g.querySelectorAll('.fut')].map(f => ({ id: f.dataset.id, score: +f.querySelector('.gs').textContent.replace(/[^0-9]/g, ''), repl: (f.querySelector('.repl') || {}).textContent || '' }))""")
+    # Cards kept from Autocomplete stay in score order; swapped-in cards sit where the card they replace was.
+    kept = [x["score"] for x in info if not x["repl"]]
+    assert n == 20 and kept == sorted(kept, reverse=True), info
+    kept_ids = [(x["score"], int(x["id"])) for x in info if not x["repl"]]
+    assert kept_ids == sorted(kept_ids, key=lambda k: (-k[0], k[1])), "ties: lower player id first, like the game"
+    assert n_rep == sum(1 for x in info if x["repl"]) and "Start from the game's Autocomplete" in v.locator(".ordbar").inner_text()
+    pg.screenshot(path=str(ROOT / "test" / "shot_game_order.png"))
+    first, fourth = info[0]["id"], info[3]["id"]
+    v.locator(f"[data-grid] .fut[data-id='{first}']").scroll_into_view_if_needed()
+    h = v.locator(f"[data-grid] .fut[data-id='{first}'] .drag").bounding_box()
+    t = v.locator(f"[data-grid] .fut[data-id='{fourth}']").bounding_box()
+    pg.mouse.move(h["x"] + h["width"] / 2, h["y"] + h["height"] / 2); pg.mouse.down()
+    pg.mouse.move(t["x"] + t["width"] * 0.8, t["y"] + t["height"] / 2, steps=12); pg.mouse.up()
+    after = v.locator("[data-grid]").evaluate("g => [...g.querySelectorAll('.fut')].map(f => f.dataset.id)")
+    assert after.index(first) == 3 and after[0] == info[1]["id"], (after[:5], [x["id"] for x in info[:5]])
+    assert v.locator(".ordseg button.on").inner_text() == "Custom"
+    v.locator("button[data-cmd=close]").click(); pg.locator("#gx-host #fab").click()
+    v = pg.frame_locator("#gx-host iframe"); v.locator(".hero:has-text('Arsenal')").wait_for()
+    assert v.locator("[data-grid]").evaluate("g => [...g.querySelectorAll('.fut')].map(f => f.dataset.id)") == after
+    v.locator("button[data-order=score]").click()
+    print(f"ok  order: game order puts {n_rep} swapped-in cards in the replaced cards' slots; drag moved a card; custom order kept after reopening")
     assert v.locator(".note.scan").count() == 0, "the rest count as not first-owner this session"
     v.locator("button[data-cmd=close]").click(); pg.locator("#gx-host #fab").click()
     v = pg.frame_locator("#gx-host iframe")
