@@ -83,6 +83,12 @@ background:linear-gradient(115deg,transparent 20%,rgba(255,0,180,.55) 35%,rgba(0
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;background:#0b1320;color:#d7e6f7;border:1px solid var(--line);border-radius:10px;padding:10px;font:12px ui-monospace,Menlo,Consolas,monospace;word-break:break-all;resize:vertical}
 .err{color:#ff9b9b;margin-top:8px}
+.buy{margin-top:18px;background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.gsel{display:flex;gap:4px}.gsel button{width:34px;height:30px;border-radius:8px;background:var(--panel);border:1px solid var(--line);font-weight:900;cursor:pointer;color:inherit}
+.gsel button.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}.gsel button:disabled{opacity:.3;cursor:default}
+.plans{display:grid;gap:14px;margin-top:12px}.plan{border-top:1px solid var(--line);padding-top:12px}.plan h3{margin:0 0 8px}
+.pill.price{background:#3a2d12;color:#ffd36b}details summary{cursor:pointer;color:var(--mut);margin-top:10px}
+.spin{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--acc);margin-right:8px;animation:p 1s infinite alternate}
 .note{background:#2a2108;border:1px solid #5e4a12;color:#f2d38a;border-radius:10px;padding:10px 12px;margin:12px 0}
 .empty{color:var(--mut);padding:30px 0;text-align:center}
 .note.good{background:#0f2c24;border-color:#1b6b58;color:#9ff0d6}.note.scan{background:#14243a;border-color:#2b4a72;color:#d7e6f7}
@@ -119,14 +125,16 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
     // ---- data ----
     const P = D.prefix || "";
     const url = s => (s ? (/^(https?:|data:)/.test(s) ? s : P + s) : "");
-    const cards = D.cards.map(a => {
+    const unpack = a => {
       const c = { id: a[0], name: a[1], rating: a[2], score: a[3], league: a[4], club: a[5], nation: a[6], rareflag: a[7], pos: a[8],
         positions: a[9] ? a[9].split(",") : [], sm: a[10], wf: a[11], firstOwner: !!(a[12] & 1), holo: !!(a[12] & 2), inClub: !!(a[12] & 4), foKnown: !!(a[12] & 8),
         assetId: a[13], tier: { g: "gold", s: "silver", b: "bronze" }[a[14]], art: { p: url(a[15]), b: url(a[16]), f: url(a[17]), s: url(a[18]) } };
       c.playerId = c.assetId;
       c.foRaw = c.firstOwner; c.foKnownRaw = c.foKnown;
+      if (a.length > 19) { c.price = a[19]; c.market = true; }
       return c;
-    });
+    };
+    const cards = D.cards.map(unpack);
     // Cards whose first-owner status EA doesn't report (they left your club before a sync).
     // Inside the Web App the extension's saved marks are the source of truth; a saved copy keeps its own.
     if (embedded) for (const id in st.over) { delete st.over[id].firstOwner; delete st.over[id].foAt; }
@@ -306,13 +314,14 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
           <div class="stat"><span class="mut small">vs. highest-score pick</span><b style="color:var(--acc)">${r.total - r.autocompleteTotal >= 0 ? "+" : ""}${fmt(r.total - r.autocompleteTotal)}</b></div>
           <div class="stat"><span class="mut small">Added in-game</span><b>${ticks} / ${r.cards.length}</b></div>
         </div>
+        ${buyPanel(s, r, gi, complete)}
         <h2>Bonuses</h2><div class="tags">${tagsHtml || '<span class="mut">None</span>'}</div>
         <div class="row" style="margin-top:18px"><h2 style="margin:0">Cards to add</h2><span class="spacer"></span>
           <button class="btn" data-act="resolve">Re-solve</button>
           ${(st.excl[s.k] || []).length ? `<button class="btn" data-act="clearexcl">Clear ${st.excl[s.k].length} excluded</button>` : ""}
           ${ticks ? `<button class="btn" data-act="clearticks">Clear ticks</button>` : ""}</div>
         <div class="mut small" style="margin-top:4px">Tick a card once you've added it in-game. Lock keeps a card in, Exclude keeps it out.</div>
-        <div class="grid cards">${r.cards.map(c => cardHTML(c, s)).join("")}</div>` : `<div class="empty">You don't have any eligible cards for this set yet.</div>`}
+        <div class="grid cards">${r.cards.map(c => cardHTML(c, s)).join("")}</div>` : `<div class="empty">You don't have any eligible cards for this set yet.</div>${buyPanel(s, null, -1, false)}`}
       </div>`;
     }
     function pageCards() {
@@ -385,6 +394,79 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
       queue.length = 0; sets.forEach(x => x.pool.length && queue.push(x.k));
       confirm = null; modal(null); render();
     }
+
+    // ---- cheapest way to reach a grade (your cards + cards to buy) ----
+    const mkt = {};   // set key -> { cards, at } or { error }
+    for (const k in D.market || {}) if (D.market[k].length) mkt[k] = { cards: D.market[k].map(unpack), at: Date.parse(D.generatedAt) };
+    const cheap = {}; // set key -> { g, busy, out }
+    const plat = D.priceInfo && D.priceInfo.platform === "pc" ? "PC" : "console";
+    function buyPanel(s, r, gi, complete) {
+      if (complete && gi >= 4) return "";
+      const cs = cheap[s.k] || {};
+      const g = cs.g ?? Math.min(4, Math.max(complete ? gi + 1 : 0, 0));
+      const m = mkt[s.k];
+      let body = "";
+      if (cs.busy) body = `<div class="mut" style="margin-top:10px"><span class="spin"></span>${esc(cs.busy)}</div>`;
+      else if (cs.error) body = `<div class="err">${esc(cs.error)}</div>`;
+      else if (cs.out && cs.out.g === g) body = cheapResult(s, cs.out, g);
+      return `<div class="buy"><div class="row"><h2 style="margin:0">Cheapest way to grade</h2>
+          <div class="gsel">${G.map((x, i) => `<button class="g${x}${i === g ? " on" : ""}" data-tgt="${i}" ${complete && gi >= i ? "disabled" : ""}>${x}</button>`).join("")}</div>
+          <span class="spacer"></span><button class="btn pri" data-act="cheap" ${cs.busy ? "disabled" : ""}>Find cheapest</button></div>
+        <div class="mut small" style="margin-top:6px">Your cards plus cards on the transfer market (${plat} prices from FUTNEXT${m && m.at ? `, ${ago(m.at)}` : ""}). Bought cards are never first-owner. A bought card can be sold again once it's in your Gallery history, so the dearest card is the most coins you need at once.</div>
+        ${body}</div>`;
+    }
+    const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+    function cheapResult(s, out, g) {
+      if (!out.ok) return `<div class="note">Even buying from the ${fmt(mkt[s.k] ? mkt[s.k].cards.length : 0)} priced cards, the best possible is ${fmt(out.best)} pts, short of ${G[g]} (${fmt(s.grades[g])}).</div>`;
+      if (out.already) return `<div class="note good">Your own cards already reach ${G[g]}. No buying needed.</div>`;
+      const same = out.lowPeak.buy.map(c => c.id).join() === out.lowTotal.buy.map(c => c.id).join();
+      const plans = same ? [["Cheapest plan", out.lowPeak]] : [["Fewest coins at once", out.lowPeak], ["Fewest coins in total", out.lowTotal]];
+      return `<div class="plans">${plans.map(([title, p]) => {
+        const pg = gradeIdx(s.grades, p.total);
+        return `<div class="plan"><h3>${title}</h3>
+          <div class="summary">
+            <div class="stat"><span class="mut small">Most coins at once</span><b>${fmt(p.peakPrice)}</b></div>
+            <div class="stat"><span class="mut small">All buys added up</span><b>${fmt(p.totalPrice)}</b></div>
+            <div class="stat"><span class="mut small">Lost to EA's 5% tax if you resell</span><b>\u2248${fmt(p.resaleLoss)}</b></div>
+            <div class="stat"><span class="mut small">Score</span><b><span class="g${G[pg] || ""}">${G[pg] || ""}</span> ${fmt(p.total)}</b></div>
+          </div>
+          <div class="mut small" style="margin:8px 0">Buy ${p.buy.length} card${p.buy.length === 1 ? "" : "s"}, most expensive first; the other ${p.cards.length - p.buy.length} are yours.</div>
+          <div class="grid cards">${p.buy.map(c => `<div class="pk">${pickTile(c)}<div class="pills"><span class="pill price">${fmt(c.price)} coins</span></div></div>`).join("")}</div>
+          <details><summary>Full lineup</summary><div class="grid cards">${p.cards.map(c => `<div class="pk">${pickTile(c)}<div class="pills">${c.price > 0 ? `<span class="pill price">${fmt(c.price)} coins</span>` : '<span class="pill club">Yours</span>'}</div></div>`).join("")}</div></details>
+        </div>`;
+      }).join("")}</div>`;
+    }
+    function startCheap(s) {
+      const cs = cheap[s.k] = Object.assign(cheap[s.k] || {}, { error: null, out: null });
+      if (cs.g === undefined) { const r = res[s.k] && res[s.k].r; const gi = r && s.pool.length >= s.size ? gradeIdx(s.grades, r.total) : -1; cs.g = Math.min(4, gi + 1); }
+      const m = mkt[s.k];
+      if (embedded && !(m && m.cards && Date.now() - m.at < 60 * 60e3)) {
+        cs.busy = "Getting prices from FUTNEXT\u2026"; render();
+        window.parent.postMessage({ gx: "cmd", cmd: "prices", k: s.k }, "*");
+        return;
+      }
+      if (!m || !m.cards) { cs.error = "This saved copy has no prices for this set. Open it in the Web App (with FUTNEXT) to get prices."; render(); return; }
+      computeCheap(s);
+    }
+    function computeCheap(s) {
+      const cs = cheap[s.k];
+      cs.busy = "Working out the cheapest lineups\u2026"; cs.error = null; render();
+      setTimeout(() => {
+        const excl = new Set(st.excl[s.k] || []);
+        const out = GallerySolver.cheapest(s.pool.filter(c => !excl.has(c.id)), mkt[s.k].cards, s.size, s.grades[cs.g], { tags });
+        out.g = cs.g; cs.out = out; cs.busy = null;
+        if (route.v === "set" && route.k === s.k) render();
+      }, 40);
+    }
+    window.addEventListener("message", e => {
+      const m = e.data;
+      if (!m || m.gx !== "market") return;
+      const cs = cheap[m.k];
+      if (m.error) { if (cs) { cs.busy = null; cs.error = m.error; } }
+      else mkt[m.k] = { cards: m.cards.map(unpack), at: m.at };
+      const s = sets.find(x => x.k === m.k);
+      if (cs && cs.busy && !m.error && s) computeCheap(s); else render();
+    });
 
     // ---- moving first-owner marks between devices (same FC account) ----
     function shareCode() {
@@ -468,7 +550,7 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
     }
 
     document.addEventListener("click", e => {
-      const t = e.target.closest("[data-go],[data-cat],[data-set],[data-cmd],[data-menu],[data-act],[data-lock],[data-excl],[data-tick],[data-fo],[data-pick]");
+      const t = e.target.closest("[data-go],[data-cat],[data-set],[data-cmd],[data-menu],[data-act],[data-lock],[data-excl],[data-tick],[data-fo],[data-pick],[data-tgt]");
       document.querySelectorAll(".menu.open").forEach(m => { if (!t || !m.contains(t)) m.classList.remove("open"); });
       if (!t) return;
       if (t.dataset.menu !== undefined) { t.parentElement.classList.toggle("open"); return; }
@@ -506,6 +588,8 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
       if (t.dataset.lock) { toggle(st.locks, t.dataset.lock); save(); delete res[s.k]; render(); return; }
       if (t.dataset.excl) { toggle(st.excl, t.dataset.excl); st.locks[s.k] = (st.locks[s.k] || []).filter(x => x !== t.dataset.excl); save(); delete res[s.k]; render(); return; }
       if (t.dataset.act === "resolve") { delete res[s.k]; render(); return; }
+      if (t.dataset.tgt !== undefined) { cheap[s.k] = Object.assign(cheap[s.k] || {}, { g: +t.dataset.tgt, error: null }); render(); return; }
+      if (t.dataset.act === "cheap") { startCheap(s); return; }
       if (t.dataset.act === "clearexcl") { st.excl[s.k] = []; save(); delete res[s.k]; render(); return; }
       if (t.dataset.act === "clearticks") { Object.keys(st.ticks).filter(x => x.startsWith(s.k + ":")).forEach(x => delete st.ticks[x]); save(); render(); return; }
     });

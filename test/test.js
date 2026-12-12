@@ -229,3 +229,36 @@ assert.ok(worse <= 1);
   assert.ok(!m("club:Nowhere FC")({ club: 1 }));
   console.log("ok  hosted set list: 256 sets parse; club/league/rarity names resolve; unknown names match nothing");
 }
+
+// Cheapest way to reach a score: compare with every possible lineup on small random cases.
+{
+  const S = require("../src/solver.js");
+  const rnd = seed => { let s = seed; return () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; }; };
+  let peakOk = 0, totalOk = 0, worst = 0;
+  const N = 120;
+  for (let t = 0; t < N; t++) {
+    const r = rnd(t + 7);
+    const card = (i, owned) => ({ id: String(i), score: Math.floor(500 + r() * 4000), rating: 60 + Math.floor(r() * 30), league: 1 + Math.floor(r() * 3),
+      club: 1 + Math.floor(r() * 5), nation: 1 + Math.floor(r() * 4), rareflag: [0, 1, 3, 12][Math.floor(r() * 4)], positions: [["ST", "CM", "CB", "GK"][Math.floor(r() * 4)]],
+      sm: 1 + Math.floor(r() * 4), wf: 1 + Math.floor(r() * 4), firstOwner: owned && r() < 0.3, holo: r() < 0.1, price: owned ? 0 : Math.floor(200 + r() * 20000) });
+    const owned = [...Array(3 + Math.floor(r() * 4))].map((_, i) => card(i, true));
+    const market = [...Array(8 + Math.floor(r() * 6))].map((_, i) => card(100 + i, false));
+    const size = 5, all = owned.concat(market), combos = [];
+    (function rec(st, a) { if (a.length === size) { combos.push(a.slice()); return; } for (let i = st; i < all.length; i++) { a.push(all[i]); rec(i + 1, a); a.pop(); } })(0, []);
+    const scored = combos.map(c => ({ c, s: S.scoreSet(c.map(x => Object.assign({}, x, { firstOwner: x.price > 0 ? false : x.firstOwner }))).total }));
+    const target = Math.floor(Math.max(...scored.map(x => x.s)) * (0.6 + r() * 0.35));
+    const feasible = scored.filter(x => x.s >= target);
+    const peakOpt = Math.min(...feasible.map(x => Math.max(0, ...x.c.map(y => y.price))));
+    const totalOpt = Math.min(...feasible.map(x => x.c.reduce((a, y) => a + y.price, 0)));
+    const res = S.cheapest(owned, market, size, target, { timeMs: 60 });
+    assert.ok(res.ok, "a reachable target must be found");
+    assert.ok(res.lowPeak.total >= target && res.lowTotal.total >= target, "plans must reach the target");
+    assert.ok(res.lowPeak.cards.every(c => !(c.price > 0) || !c.firstOwner), "bought cards are never first-owner");
+    if (res.lowPeak.peakPrice === peakOpt) peakOk++;
+    if (res.lowTotal.totalPrice === totalOpt) totalOk++;
+    if (totalOpt > 0) worst = Math.max(worst, res.lowTotal.totalPrice / totalOpt - 1);
+  }
+  assert.ok(peakOk === N, `lowest peak found in ${peakOk}/${N}`);
+  assert.ok(totalOk >= N * 0.97 && worst < 0.15, `lowest total found in ${totalOk}/${N}, worst ${worst}`);
+  console.log(`ok  cheapest completion vs. every possible lineup: lowest peak ${peakOk}/${N}, lowest total ${totalOk}/${N} (worst +${(worst * 100).toFixed(1)}%)`);
+}

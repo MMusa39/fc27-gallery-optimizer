@@ -58,6 +58,24 @@ const TEAMS = %(teams)s, LEAGUES = %(leagues)s, CLUB = %(club)s;
 const names = {};
 CLUB.forEach(c => names[c.definitionId & 16777215] = c.name);
 function ent(c){ return Object.assign({isPlayer:()=>true,isLimitedUse:()=>false}, c); }
+// Cards the user has never owned (the rest of the player database), varied so some are worth buying.
+function marketDef(id){ const r = 70 + id %% 19, team = [1, 9, 5, 73, 219][id %% 5], pos = [0,5,7,3,10,14,18,16,12,25,27,23][id %% 12];
+  return {definitionId:id, rating:r, teamId:team, leagueId:TEAMS[team][1], nationId:[14,18,21,27,54][(id >> 3) %% 5], rareflag: id %% 7 === 0 ? 3 : 1,
+    sbsScore: 100 + (id %% 19) * (id %% 19) * 120, preferredPosition:pos, possiblePositions:[pos], skillMoves:2 + id %% 4, weakFoot:2 + id %% 4, isCollected:false}; }
+// Fake FUTNEXT extension: answers the page's relay messages like FUTNEXT's content script does.
+window.__fnCalls = [];
+if (!location.search.includes("nofutnext")) window.addEventListener("message", e => {
+  const m = e.data; if (!m || !m.type || !m.payload) return;
+  const reply = r => window.postMessage({ response: r }, "*");
+  if (m.type === "fetchExtensionLogo") reply({ identifier: m.payload.identifier, response: "logo.png", status: 200 });
+  if (m.type === "fetchFromExternal") {
+    const o = m.payload.options, u = new URL(o.url);
+    window.__fnCalls.push(o.url);
+    const ids = u.searchParams.get("ids").split("_").map(Number);
+    const list = ids.filter(id => id %% 11 !== 0).map(id => { const d = marketDef(id); return { definitionId: id, prices: [Math.round(Math.pow(d.sbsScore, 1.5) / 4) + 150], updatedAt: new Date().toISOString() }; });
+    setTimeout(() => reply({ identifier: o.identifier, response: JSON.stringify(list), status: 200 }), 20);
+  }
+});
 function obs(result){ return {observe(scope, cb){ setTimeout(()=>cb(this, result), 5); }, unobserve(){}}; }
 const GALLERY = %(gallery)s;   // definitions EA has in this user's Gallery history
 const STATIC = %(static)s;     // all player definitions in the game
@@ -68,7 +86,7 @@ var services = {
     searchStorageItems: c => obs({success:true, response:{items:[], endOfList:true}}),
     searchConceptItems(c){ window.__conceptCalls=(window.__conceptCalls||0)+1;
       const f = new UTItemEntityFactory();
-      const all = c.defId.map(id => GDEF.get(id) || {definitionId:id, rating:70, teamId:1, leagueId:13, nationId:14, rareflag:1, sbsScore:300, preferredPosition:5, possiblePositions:[5], skillMoves:2, weakFoot:2, isCollected:false})
+      const all = c.defId.map(id => GDEF.get(id) || marketDef(id))
         .map(r => f.createItem(Object.assign({}, r, {concept:true, owners:0})));
       const items = all.slice(c.offset, c.offset + c.count);
       return obs({success:true, status:200, response:{items, retrievedAll: c.offset + c.count >= all.length}}); }
@@ -312,6 +330,27 @@ with sync_playwright() as p:
     v.locator(".tile.set:has-text('Arsenal')").first.click()
     v.locator(".hero:has-text('Arsenal')").wait_for()
 
+    # Cheapest way to a grade: prices through the (fake) FUTNEXT relay, then two plans.
+    assert v.locator(".buy").count() == 1, "set page offers the cheapest-way panel"
+    want = v.locator(".gsel button.on").inner_text()
+    v.locator("button[data-act=cheap]").click()
+    v.locator(".plan").first.wait_for(timeout=30000)
+    calls = pg.evaluate("window.__fnCalls")
+    assert calls and all(len(re.search(r"ids=([^&]+)", c).group(1).split("_")) <= 50 for c in calls), calls[:2]
+    assert all("platform=ps" in c for c in calls)
+    plan = v.locator(".plan").first.inner_text()
+    assert "Most coins at once" in plan and "coins" in plan, plan
+    nbuy = v.locator(".plan").first.locator(":scope > .grid .pill.price").count()
+    assert nbuy >= 1
+    grade_line = v.locator(".plan").first.locator(".stat").nth(3).inner_text()
+    assert want in grade_line or "S" in grade_line, (want, grade_line)
+    v.locator(".buy").screenshot(path=str(ROOT / "test" / "shot_cheapest.png"))
+    n_calls = len(calls)
+    v.locator("button[data-act=cheap]").click()
+    v.locator(".plan").first.wait_for(timeout=30000)
+    assert len(pg.evaluate("window.__fnCalls")) == n_calls, "prices are cached for an hour"
+    print(f"ok  cheapest to grade {want}: {n_calls} FUTNEXT price requests (<= 50 cards each), {nbuy} cards to buy; second run uses cached prices")
+
     # Download the viewer and open it as a plain file (no Web App, no EA).
     v.locator("button[data-menu]").click()
     with pg.expect_download() as d:
@@ -330,6 +369,9 @@ with sync_playwright() as p:
     off.locator(".hero:has-text('Arsenal')").wait_for()
     assert off.locator(".fut").count() == 20
     off.screenshot(path=str(ROOT / "test" / "shot_v_offline_phone.png"))
+    off.locator("button[data-act=cheap]").click()
+    off.locator(".plan").first.wait_for(timeout=30000)
+    print("ok  downloaded file: cheapest plan works offline from the prices saved with it")
     print(f"ok  downloaded file ({os.path.getsize(path)//1024} KB) works on its own: browse + solve, phone-sized")
     off.close()
 
@@ -376,7 +418,7 @@ with sync_playwright() as p:
     ph.on("pageerror", lambda e: errors.append("phone: " + str(e)))
     ph.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and errors.append("phone: " + m.text))
     ph.route("https://www.ea.com/**", bare_route)
-    ph.goto(BASE); ph.wait_for_timeout(300)
+    ph.goto(BASE + "?nofutnext=1"); ph.wait_for_timeout(300)
     assert ph.evaluate("typeof window.GalleryViewer") == "undefined"
     ph.evaluate(BOOKMARK)
     pv = ph.frame_locator("#gx-host iframe")
@@ -409,6 +451,17 @@ with sync_playwright() as p:
     got2 = ph.evaluate("GxHistory.all().then(a => a.filter(c => (c.override && c.override.firstOwner === true) || c.firstOwner).map(c => c.id))")
     assert set(later) <= set(got2), (later, got2)
     print(f"ok  phone: share code added; {len(marked) - len(later)} marks applied now, {len(later)} applied once the phone saw that card")
+
+    # No FUTNEXT on the phone: the panel says where prices come from.
+    pv.locator("button[data-go=home]").click()
+    pv.locator(".tile.cat:has-text('Premier League / Barclays WSL')").click()
+    pv.locator(".tile.set:has-text('Liverpool')").first.click()
+    pv.locator(".hero").wait_for()
+    if pv.locator("button[data-act=cheap]").count():
+        pv.locator("button[data-act=cheap]").click()
+        pv.locator(".buy .err:has-text('FUTNEXT')").wait_for(timeout=15000)
+        print("ok  phone without FUTNEXT: the panel explains that prices come from FUTNEXT")
+    pv.locator("button[data-go=cards]").click()
 
     # Back button: always one level up, back to where you'd scrolled.
     assert pv.locator("button.back").count() == 1

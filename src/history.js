@@ -27,6 +27,26 @@
     if (!dbp) dbp = openDB(DB + ":" + acct);
     return dbp;
   }
+  // Cards you don't own (from the Gallery sync's search of every player): what you could buy.
+  // Not personal, so one store for all accounts.
+  let mdb = null;
+  const marketDB = () => (mdb = mdb || openDB(DB + ":market"));
+  async function mtx(mode, fn) {
+    const d = await marketDB();
+    return new Promise((res, rej) => {
+      const t = d.transaction(STORE, mode);
+      const out = fn(t.objectStore(STORE));
+      t.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
+      t.onerror = () => rej(t.error);
+    });
+  }
+  async function marketPut(list) {
+    list = list.filter(Boolean);
+    if (list.length) await mtx("readwrite", s => list.forEach(c => s.put(c)));
+    return list.length;
+  }
+  const marketAll = () => mtx("readonly", s => s.getAll());
+
   // Earlier versions kept one store for the whole browser. Its cards are copied once, into the
   // first account that signs in afterwards (the store itself is left in place).
   async function adoptLegacy() {
@@ -98,11 +118,11 @@
   }
 
   // UTItemEntity objects from the app's own searches (club, storage, concept/Gallery sync).
-  function fromEntity(e) {
+  function fromEntity(e, market) {
     if (!e || (e.isPlayer && !e.isPlayer())) return null;
     if ((e.loans > 0) || e.loansInfo || (e.isLimitedUse && e.isLimitedUse())) return null;
     const concept = !!e.concept;
-    if (concept && e.isCollected !== true) return null; // concept results: only cards in your Gallery history
+    if (concept && e.isCollected !== true && !market) return null; // concept results: only cards in your Gallery history
     // Same first-owner test FUTNEXT uses: a real (non-concept) item you hold with owners === 1.
     let firstOwner = false;
     if (!concept) {
@@ -128,10 +148,10 @@
       sm: e.skillMoves || 0,
       wf: e.weakFoot || 0,
       firstOwner,
-      foKnown: !concept, // EA's Gallery-history search doesn't say who packed a card
+      foKnown: !concept || !!market, // EA's Gallery-history search doesn't say who packed a card; bought cards never are
       // EA calls holographic cards "foil": getFoilSubtype() is -1 for normal cards, >= 0 for holo.
       holo: (() => { try { return e.getFoilSubtype ? e.getFoilSubtype() >= 0 : !!e.__gxHolo; } catch (_) { return !!e.__gxHolo; } })(),
-      collected: true,
+      collected: !market,
       itemId: concept ? undefined : String(e.id),
     });
   }
@@ -227,5 +247,5 @@
     return e;
   }
 
-  root.GxHistory = { useAccount, account: () => acct, adoptLegacy, fromRaw, fromEntity, upsert, all, setOverride, setOverrides, markFirstOwner, removeCard, exportJSON, importJSON, effective, classify };
+  root.GxHistory = { marketPut, marketAll, useAccount, account: () => acct, adoptLegacy, fromRaw, fromEntity, upsert, all, setOverride, setOverrides, markFirstOwner, removeCard, exportJSON, importJSON, effective, classify };
 })(window);

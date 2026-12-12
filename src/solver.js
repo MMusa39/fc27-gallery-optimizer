@@ -362,6 +362,164 @@
     return evaluate(compile(rawCards, tags), tags, true);
   }
 
-  const api = { solve, scoreSet, tierPct, MAX_TAGS };
+  // ---------- cheapest way to reach a score ----------
+  // owned: cards you already have (free). market: cards you could buy, each with `price`.
+  // Bought cards are never first-owner. Two plans:
+  //   lowPeak  - the lowest "most expensive single buy" (buy, place, sell, repeat), then the lowest total
+  //   lowTotal - the lowest sum of all buys
+  // EA keeps 5% of every sale, so reselling each bought card at its price loses about 5% of the total.
+  function planOf(set, tags) {
+    const cards = set.map(c => c.src);
+    const buy = cards.filter(c => c.price > 0).sort((a, b) => b.price - a.price);
+    const detail = evaluate(set, tags, true);
+    return { ...detail, cards: cards.sort((a, b) => b.score - a.score), buy, peakPrice: buy.length ? buy[0].price : 0,
+      totalPrice: buy.reduce((t, c) => t + c.price, 0), resaleLoss: buy.reduce((t, c) => t + Math.ceil(c.price * 0.05), 0) };
+  }
+  function cheapest(owned, market, size, target, opts = {}) {
+    const tags = opts.tags || TAGS_DEFAULT;
+    const ms = opts.timeMs ?? 150, budgetMs = opts.budgetMs ?? 8000;
+    const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+    const t0 = now();
+    const ownedIds = new Set(owned.map(c => String(c.id)));
+    const own = owned.map(c => Object.assign({}, c, { price: 0 }));
+    const mk = market.filter(c => c.price > 0 && !ownedIds.has(String(c.id)))
+      .map(c => Object.assign({}, c, { firstOwner: false, foKnown: true }));
+    const best = pool => (pool.length >= size ? solve(pool, size, { tags, timeMs: ms, poolCap: opts.poolCap ?? 400, seed: opts.seed }) : null);
+
+    const mine = best(own);
+    if (mine && mine.total >= target) {
+      const p = planOf(compile(mine.cards, tags), tags);
+      return { ok: true, already: true, lowPeak: p, lowTotal: p };
+    }
+    const all = own.concat(mk);
+    const top = best(all);
+    if (!top || top.total < target) return { ok: false, best: top ? top.total : mine ? mine.total : 0, poolSize: all.length };
+
+    // Lowest peak: binary search on the price cap (a higher cap never makes the target harder).
+    const prices = [...new Set(mk.map(c => c.price))].sort((a, b) => a - b);
+    let lo = 0, hi = prices.length - 1, atCap = top;
+    while (lo < hi && now() - t0 < budgetMs * 0.6) {
+      const mid = (lo + hi) >> 1;
+      const r = best(own.concat(mk.filter(c => c.price <= prices[mid])));
+      if (r && r.total >= target) { hi = mid; atCap = r; } else lo = mid + 1;
+    }
+    const cap = prices[hi];
+
+    // Then make each lineup cheaper with swaps that keep it at or above the target.
+    function cheaper(startCards, pool) {
+      const comp = compile(pool, tags);
+      const byId = new Map(comp.map(c => [String(c.src.id), c]));
+      const set = startCards.map(c => byId.get(String(c.id))).filter(Boolean);
+      if (set.length !== size) return null;
+      const cost = c => c.src.price || 0;
+      const cands = [...comp].sort((a, b) => cost(a) - cost(b) || b.score - a.score);
+      let improved = true, guard = 0;
+      while (improved && guard++ < 200 && now() - t0 < budgetMs) {
+        improved = false;
+        const inSet = new Set(set);
+        const order = set.map((c, i) => i).filter(i => cost(set[i]) > 0).sort((a, b) => cost(set[b]) - cost(set[a]));
+        for (const i of order) {
+          const out = set[i];
+          let tried = 0;
+          for (const c of cands) {
+            if (cost(c) >= cost(out)) break;
+            if (inSet.has(c)) continue;
+            if (++tried > 400) break;
+            set[i] = c;
+            if (evaluate(set, tags) >= target) { inSet.delete(out); inSet.add(c); improved = true; break; }
+            set[i] = out;
+          }
+        }
+      }
+      // Two-card swaps among the bought cards, using the cheapest cards not in the lineup.
+      if (now() - t0 < budgetMs) {
+        let again = true;
+        while (again && now() - t0 < budgetMs) {
+          again = false;
+          const inSet = new Set(set);
+          const bought = set.map((c, i) => i).filter(i => cost(set[i]) > 0);
+          const pick = cands.filter(c => !inSet.has(c)).slice(0, 30);
+          outer: for (let a = 0; a < bought.length; a++) for (let b = a + 1; b < bought.length; b++) {
+            const i = bought[a], j = bought[b], oi = set[i], oj = set[j], was = cost(oi) + cost(oj);
+            for (let x = 0; x < pick.length; x++) for (let y = x + 1; y < pick.length; y++) {
+              if (cost(pick[x]) + cost(pick[y]) >= was) continue;
+              set[i] = pick[x]; set[j] = pick[y];
+              if (evaluate(set, tags) >= target) { again = true; break outer; }
+              set[i] = oi; set[j] = oj;
+            }
+          }
+        }
+      }
+      return set;
+    }
+    // From your own best lineup, add purchases one swap at a time (most points per coin first)
+    // until the target is reached. Candidates: your cards plus the strongest and best-value buys.
+    function repair(startCards, pool) {
+      const comp = compile(pool, tags);
+      comp.forEach(c => { c.w = weighted(c, tags); });
+      const byId = new Map(comp.map(c => [String(c.src.id), c]));
+      const set = startCards.map(c => byId.get(String(c.id))).filter(Boolean);
+      if (set.length !== size) return null;
+      const cost = c => c.src.price || 0;
+      const buys = comp.filter(c => cost(c) > 0);
+      const short = new Set([...buys].sort((a, b) => b.w - a.w).slice(0, 250)
+        .concat([...buys].sort((a, b) => b.w / cost(b) - a.w / cost(a)).slice(0, 250))
+        .concat(comp.filter(c => !cost(c))));
+      const cands = [...short];
+      let cur = evaluate(set, tags), steps = 0;
+      while (cur < target && steps++ < size * 2 && now() - t0 < budgetMs) {
+        const inSet = new Set(set);
+        let pick = null, pickRatio = -1, reach = null, reachCost = Infinity;
+        for (let i = 0; i < set.length; i++) {
+          const out = set[i];
+          for (const c of cands) {
+            if (inSet.has(c)) continue;
+            set[i] = c;
+            const v = evaluate(set, tags);
+            set[i] = out;
+            const extra = Math.max(1, cost(c) - cost(out));
+            if (v >= target && extra < reachCost) { reach = [i, c]; reachCost = extra; }
+            if (v > cur && (v - cur) / extra > pickRatio) { pickRatio = (v - cur) / extra; pick = [i, c]; }
+          }
+        }
+        const mv = reach || pick;
+        if (!mv) return null;
+        set[mv[0]] = mv[1];
+        cur = evaluate(set, tags);
+      }
+      return cur >= target ? set.map(c => c.src) : null;
+    }
+
+    const plans = [];
+    const capPool = own.concat(mk.filter(c => c.price <= cap));
+    for (const start of [atCap.cards, mine && repair(mine.cards, capPool)]) {
+      if (!start) continue;
+      const set = cheaper(start, capPool);
+      if (set && evaluate(set, tags) >= target) plans.push(planOf(set, tags));
+    }
+    if (!plans.length) plans.push(planOf(compile(atCap.cards, tags), tags));
+    const better = (a, b, key, tie) => a[key] < b[key] || (a[key] === b[key] && a[tie] < b[tie]);
+    const lowPeak = plans.reduce((a, b) => (better(b, a, "peakPrice", "totalPrice") ? b : a));
+
+    // Lowest total: also start from the best lineups under a few caps and from your own lineup.
+    let lowTotal = plans.reduce((a, b) => (better(b, a, "totalPrice", "peakPrice") ? b : a));
+    const starts = [mine && (() => repair(mine.cards, all))()];
+    const caps = [...new Set([prices[Math.min(prices.length - 1, hi + 1)], prices[Math.floor((hi + prices.length) / 2)], prices[prices.length - 1]])];
+    for (const c of caps) {
+      if (now() - t0 > budgetMs) break;
+      const r = c === prices[prices.length - 1] ? top : best(own.concat(mk.filter(x => x.price <= c)));
+      if (r && r.total >= target) starts.push(r.cards);
+    }
+    for (const st of starts) {
+      if (!st || now() - t0 > budgetMs) continue;
+      const set = cheaper(st, all);
+      if (!set || evaluate(set, tags) < target) continue;
+      const p = planOf(set, tags);
+      if (better(p, lowTotal, "totalPrice", "peakPrice")) lowTotal = p;
+    }
+    return { ok: true, already: false, lowPeak, lowTotal, ms: Math.round(now() - t0) };
+  }
+
+  const api = { solve, scoreSet, cheapest, tierPct, MAX_TAGS };
   return api;
 });

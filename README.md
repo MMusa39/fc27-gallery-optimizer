@@ -38,6 +38,17 @@ Open the Web App and click the **GALLERY** button in the bottom-right corner. A 
 - **Cards** tab: every card in your Gallery history.
 - **Sync** reads your club and your full Gallery history (a few minutes the first time). The **⋯** menu has Sync club only, Stop sync, Download for offline use, Back up and Restore.
 
+### Cheapest way to a grade
+
+On a set's page, pick a grade (D to S) and press **Find cheapest**. The optimizer combines your cards with cards on the transfer market and shows:
+
+- **Fewest coins at once:** the lowest possible price for the most expensive card you need. You can buy a card, let it join your Gallery history, sell it, and then buy the next, so this is the most coins you need at any one time.
+- **Fewest coins in total:** the lowest sum of all the cards you'd buy.
+
+If one lineup is best on both counts, it shows a single plan. Each plan lists the cards to buy (most expensive first) and about how much EA's 5% sale tax costs if you resell them all. Bought cards are never first-owner, so they never add to the First Owner bonus.
+
+**Prices come from FUTNEXT.** The optimizer asks the FUTNEXT enhancer, if it's installed in the same browser, for prices on your platform (console or PC), 50 cards per request, and keeps them for an hour. Without FUTNEXT, the panel says so. A downloaded copy keeps the prices of the sets you checked. The cards you could buy come from the Gallery history sync, so run **Sync** once after updating.
+
 ### First-owner status
 
 First Owner is usually the biggest bonus (up to +500%), so the extension needs to know which of your cards are first-owner. It knows for cards it has seen in your club, and for cards FUTNEXT remembers. It doesn't know for cards that left your club before that ("1st owner?").

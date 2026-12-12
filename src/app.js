@@ -180,7 +180,7 @@
       const club = await pageAll(c => svc().Club.search(c), "club");
       let storage = [];
       try { storage = await pageAll(c => svc().Item.searchStorageItems(c), "storage"); } catch (_) {}
-      await H.upsert(withNames([...club, ...storage].map(H.fromEntity)), { syncId });
+      await H.upsert(withNames([...club, ...storage].map(e => H.fromEntity(e))), { syncId });
       settings.lastSyncId = syncId; settings.lastSyncAt = new Date().toISOString(); save();
       await reload();
       status(`Club synced: ${club.length + storage.length} cards. Gallery history holds ${cards.length}.`);
@@ -258,19 +258,22 @@
     try { ids = repos().Item.getStaticData().map(d => d.id); } catch (_) {}
     if (!ids.length) { status("Player database not loaded yet. Open the Club or SBC screen once, then try again."); return; }
     syncing = true; stopFlag = false;
-    let found = 0, outcome = "done";
+    let found = 0, marketN = 0, outcome = "done";
     const chunks = [];
     for (let i = 0; i < ids.length; i += 1000) chunks.push(ids.slice(i, i + 1000));
     for (let i = 0; i < chunks.length; i++) {
       status(`Syncing Gallery history: batch ${i + 1} of ${chunks.length} · ${found} collected cards found`);
       outcome = await scanChunk(chunks[i], async items => {
-        const got = withNames(items.map(H.fromEntity));
+        const got = withNames(items.map(e => H.fromEntity(e)));
         found += got.length;
         await H.upsert(got);
+        // Everything else EA returned is a card you could buy: kept for "cheapest way to complete".
+        marketN += await H.marketPut(withNames(items.filter(e => e && e.isCollected !== true).map(e => H.fromEntity(e, true))));
       });
       if (outcome !== "done") break;
     }
     syncing = false;
+    marketList = null;
     if (outcome === "done") { settings.gallerySyncAt = new Date().toISOString(); save(); }
     await reload();
     status(outcome === "limited" ? `EA is rate-limiting requests; stopped after ${found} cards. Try again later.`
@@ -524,6 +527,7 @@
     arts.forEach(a => ["p", "b", "f", "s"].forEach(k => a[k] && all.push(a[k])));
     icons.forEach(u => u && all.push(u));
     const prefix = commonPrefix(all.slice(0, 4000));
+    lastPrefix = prefix;
     const cut = u => (u && prefix && u.startsWith(prefix) ? u.slice(prefix.length) : u || "");
     const inClubIds = new Set(cards.filter(c => c.syncId && c.syncId === settings.lastSyncId).map(c => c.id));
     const cats = [];
@@ -550,8 +554,104 @@
       })(),
       conf: settings.sets,
       source: sourceLine(),
+      market: (() => {
+        const out = {}, cache = priceCache[platform()] || {}, byId = new Map((marketList || []).map(c => [c.id, c]));
+        for (const k in lastMarket) out[k] = lastMarket[k].map(id => byId.get(id)).filter(c => c && cache[c.id] && cache[c.id][0] > 0)
+          .map(c => packCard(c, 8, [cache[c.id][0]]));
+        return out;
+      })(),
+      priceInfo: { platform: platform() },
     };
   }
+  // ---------- prices for "cheapest way to complete" (through FUTNEXT, when it's installed) ----------
+  // FUTNEXT's extension fetches its own price service for scripts in this page (the same request its
+  // own scripts make: up to 50 cards each, for your platform). Prices are kept for an hour.
+  const PRICE_KEY = "gx-prices-v1", PRICE_TTL = 60 * 60e3;
+  const priceCache = safeParse(localStorage.getItem(PRICE_KEY));
+  function platform() {
+    try { const p = svc().User.getUser().getSelectedPersona(); if (p) { const v = p.isPC ? "pc" : "ps"; localStorage.setItem("gx-platform", v); return v; } } catch (_) {}
+    return localStorage.getItem("gx-platform") || "ps";
+  }
+  function relay(type, payload, id, ms) {
+    return new Promise(res => {
+      const done = v => { window.removeEventListener("message", on, true); clearTimeout(timer); res(v); };
+      const on = e => {
+        if (e.source !== window) return;
+        let d = e.data;
+        if (typeof d === "string") { try { d = JSON.parse(d); } catch (_) { return; } }
+        if (d && d.response && d.response.identifier === id) done(d.response);
+      };
+      const timer = setTimeout(() => done(null), ms);
+      window.addEventListener("message", on, true);
+      window.postMessage({ type, payload }, "*");
+    });
+  }
+  const newId = () => "gx_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  async function futnextHere() {
+    const id = newId();
+    return !!(await relay("fetchExtensionLogo", { identifier: id }, id, 2500));
+  }
+  function readPrice(item) {
+    const p = item.prices !== undefined ? item.prices : item.price;
+    const v = typeof p === "number" ? p : Array.isArray(p) ? (typeof p[0] === "number" ? p[0] : p[0] && (p[0].price ?? p[0].value ?? p[0].lowestBin)) : p && (p.price ?? p.value);
+    return Number(v) > 0 ? Math.round(Number(v)) : 0;
+  }
+  async function getPrices(ids, onProgress) {
+    const plat = platform();
+    const cache = priceCache[plat] = priceCache[plat] || {};
+    const t = Date.now();
+    const need = ids.filter(id => !cache[id] || t - cache[id][1] > PRICE_TTL);
+    const batches = [];
+    for (let i = 0; i < need.length; i += 50) batches.push(need.slice(i, i + 50));
+    let failed = 0, done = 0;
+    async function run(batch) {
+      const id = newId();
+      const url = `https://enhancer-api.futnext.com/players/prices?ids=${batch.join("_")}&platform=${plat}`;
+      const r = await relay("fetchFromExternal", { options: { identifier: id, url, method: "GET" } }, id, 20000);
+      if (!r || r.status < 200 || r.status > 299) { failed++; return; }
+      let list = [];
+      try { const j = JSON.parse(r.response); list = Array.isArray(j) ? j : j.data || j.players || j.prices || []; } catch (_) { failed++; return; }
+      const now = Date.now();
+      batch.forEach(x => { cache[x] = [0, now]; }); // not in the answer: not on the market
+      for (const it of list) { const k = String(it.definitionId ?? it.id ?? it.resourceId ?? ""); if (k) cache[k] = [readPrice(it), now]; }
+      done++; if (onProgress) onProgress(done, batches.length);
+    }
+    for (let i = 0; i < batches.length; i += 4) await Promise.all(batches.slice(i, i + 4).map(run));
+    // Keep the saved prices small: drop anything older than a day.
+    for (const k in cache) if (t - cache[k][1] > 24 * 36e5) delete cache[k];
+    try { localStorage.setItem(PRICE_KEY, JSON.stringify(priceCache)); } catch (_) {}
+    const out = {};
+    ids.forEach(x => { if (cache[x] && Date.now() - cache[x][1] <= PRICE_TTL) out[x] = cache[x][0]; });
+    return { prices: out, failed, asked: batches.length };
+  }
+  let marketList = null;
+  async function marketCards() {
+    if (!marketList) marketList = (await H.marketAll()).filter(c => c.score > 0);
+    return marketList;
+  }
+  const lastMarket = {}; // set key -> market card ids priced this session (go into downloaded files too)
+  let lastPrefix = "";
+  function packCard(c, flags, extra) {
+    const a = artFor(c) || {};
+    const cut = u => (u && lastPrefix && u.startsWith(lastPrefix) ? u.slice(lastPrefix.length) : u || "");
+    return [c.id, playerName(c), c.rating, c.score, c.league, c.club, c.nation, c.rareflag, c.pos || "", (c.positions || []).join(","), c.sm, c.wf,
+      flags, c.assetId || c.playerId, (c.tier || "")[0] || "", cut(a.p), cut(a.b), cut(a.f), cut(a.s)].concat(extra || []);
+  }
+  async function marketFor(k) {
+    const s = catalog().find(x => x.key === k);
+    if (!s) return { error: "Unknown set." };
+    const all = await marketCards();
+    if (!all.length) return { error: "Run Sync once (club + Gallery history) so the optimizer knows which cards you could buy." };
+    if (!(await futnextHere())) return { error: "Prices come from the FUTNEXT enhancer. Install it (or turn it on) in this browser, reload the Web App, and try again." };
+    const owned = new Set(cards.map(c => c.id));
+    const cand = all.filter(c => !owned.has(c.id) && s.match(c)).sort((a, b) => b.score - a.score).slice(0, 2000);
+    const r = await getPrices(cand.map(c => c.id), (d, n) => post({ gx: "status", text: `Getting prices from FUTNEXT: ${d} of ${n}\u2026`, busy: true }));
+    if (r.asked && r.failed === r.asked) return { error: "FUTNEXT didn't return prices. Make sure you're signed in to FUTNEXT, then try again." };
+    const priced = cand.filter(c => r.prices[c.id] > 0).map(c => Object.assign({}, c, { price: r.prices[c.id] }));
+    lastMarket[k] = priced.map(c => c.id);
+    return { cards: priced.map(c => packCard(c, 8, [c.price])), checked: cand.length, platform: platform(), at: Date.now() };
+  }
+
   async function rebuild() {
     await reload();
     const html = window.GalleryViewer.build(viewerData());
@@ -625,6 +725,11 @@
       statusText = `Added ${here.length} first-owner mark${here.length === 1 ? "" : "s"} from your other device.` +
         (later.length ? ` ${later.length} more are for cards this device hasn't seen yet; they'll be applied after a sync.` : "");
       post({ gx: "status", text: statusText, busy: syncing });
+    }
+    else if (m.cmd === "prices" && m.k) {
+      const r = await marketFor(m.k).catch(e => ({ error: "Couldn't get prices: " + (e && e.message || e) }));
+      post(Object.assign({ gx: "market", k: m.k }, r));
+      post({ gx: "status", text: r.error ? r.error : `Prices for ${r.cards.length} cards you could buy (${r.platform === "pc" ? "PC" : "console"}, from FUTNEXT).`, busy: syncing });
     }
     else if (m.cmd === "backup") exportBackup();
     else if (m.cmd === "restore") importBackup();
