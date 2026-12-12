@@ -273,9 +273,10 @@ with sync_playwright() as p:
     tiles.nth(0).click(); v.locator("#gx-modal .pk").nth(1).click()
     assert v.locator("#gx-modal .pk.on").count() == 2
     pg.screenshot(path=str(ROOT / "test" / "shot_v_confirm.png"))
+    v.locator("main").evaluate("m => { window.__sawCalc = false; new MutationObserver(() => { if (m.querySelector('.calcmsg')) window.__sawCalc = true; }).observe(m, { childList: true, subtree: true }); }")
     v.locator("button[data-act=confirmsave]").click()
-    v.locator(".calcmsg").wait_for()  # "Calculating..." shows while it re-solves
     v.locator(".flash:has-text('Saved')").wait_for()
+    assert v.locator("main").evaluate("() => window.__sawCalc"), "'Calculating...' shows while it re-solves"
     for _ in range(40):
         st_ = pg.evaluate("ids => GxHistory.all().then(a => ({ fo: a.filter(c => ids.includes(c.id) && c.override && c.override.firstOwner === true).length, other: a.filter(c => c.override && 'firstOwner' in c.override && !ids.includes(c.id)).length }))", first_ids)
         if st_["fo"] == 2: break
@@ -284,9 +285,10 @@ with sync_playwright() as p:
     after_pts = int(re.search(r"([\d,]+) pts", v.locator(".hero").inner_text()).group(1).replace(",", ""))
     fl = v.locator(".flash").inner_text()
     assert "Saved 2 first owners" in fl and f"{after_pts:,}" in fl, fl
+    v.locator("main").evaluate("m => { window.__sawCalc = false; new MutationObserver(() => { if (m.querySelector('.calcmsg')) window.__sawCalc = true; }).observe(m, { childList: true, subtree: true }); }")
     v.locator("button[data-act=resolve]").click()
-    v.locator("button[data-act=resolve]:has-text('Calculating')").wait_for()
     v.locator(".flash:has-text('Re-solved')").wait_for()
+    assert v.locator("main").evaluate("() => window.__sawCalc")
     # Bonuses: tap one to highlight the cards that count toward it.
     tag = v.locator(".tag[data-hl]").first
     tag_label = tag.inner_text().split("+")[0].strip()
