@@ -240,6 +240,7 @@ with sync_playwright() as p:
     v.locator(".tile.set:has-text('Winter Wildcards')").click()
     v.locator(".hero:has-text('Winter Wildcards')").wait_for()
     assert v.locator(".fut").count() == 6
+    assert v.locator("button[data-act=resolve]").count() == 0 and "all 6 of your eligible cards go in" in v.locator(".chip.allin").inner_text()  # 6 cards, 6-card set
     print("ok  new set from FUTNEXT opens with 6 cards; grade:", v.locator(".hero").inner_text().replace("\n", " ")[-40:])
 
     v.locator("a[data-go=home]").first.click()

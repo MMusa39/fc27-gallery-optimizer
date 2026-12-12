@@ -1405,6 +1405,7 @@ h1{font-size:24px;margin:0 0 4px;font-weight:800}h2{font-size:17px;margin:22px 0
 .hlbar{margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:rgba(34,227,195,.08);border:1px solid rgba(34,227,195,.35);border-radius:10px;padding:8px 12px}
 .hlon .fut:not(.lit){opacity:.28;filter:grayscale(.8)}.hlon .fut.lit .shell{filter:drop-shadow(0 0 10px rgba(34,227,195,.75)) drop-shadow(0 6px 10px rgba(0,0,0,.45))}
 .lineup{position:relative}
+.chip.allin{border-color:var(--acc);color:var(--acc)}
 .ordbar{margin-top:10px;gap:10px;flex-wrap:wrap;align-items:center}
 .ordseg{display:flex;gap:3px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:3px}.ordseg button{background:none;border:0;color:var(--mut);border-radius:7px;padding:5px 10px;font-weight:600;font-size:12px;cursor:pointer}.ordseg button.on{background:var(--panel2);color:var(--fg)}
 .fut .drag{position:absolute;top:0;left:4px;z-index:3;width:26px;height:30px;display:flex;align-items:center;justify-content:center;font-size:20px;color:#cfe3f7;background:rgba(10,18,30,.7);border-radius:7px;cursor:grab;touch-action:none;user-select:none}
@@ -1724,7 +1725,8 @@ textarea.code{width:100%;box-sizing:border-box;min-height:110px;margin-top:12px;
         <h2>Bonuses</h2><div class="mut small" style="margin:-4px 0 8px">Tap a bonus to highlight its cards.</div><div class="tags">${tagsHtml || '<span class="mut">None</span>'}</div>
         ${hlTag ? `<div class="hlbar"><span><b>${esc(hlTag.label)}</b>: ${(hlTag.members || []).length} card${(hlTag.members || []).length === 1 ? "" : "s"} highlighted below.</span><button class="btn" data-hl="${esc(hlTag.id)}">Clear</button></div>` : ""}
         <div class="row" style="margin-top:18px"><h2 style="margin:0">Cards to add</h2><span class="spacer"></span>
-          ${s.pool.length > s.size ? `<button class="btn" data-act="resolve" ${calc ? "disabled" : ""}>${calc ? '<span class="spin"></span>Calculating\u2026' : "Re-solve"}</button>` : ""}
+          ${s.pool.length > s.size ? `<button class="btn" data-act="resolve" ${calc ? "disabled" : ""}>${calc ? '<span class="spin"></span>Calculating\u2026' : "Re-solve"}</button>`
+            : `<span class="chip allin" title="There's only one possible lineup, so there's nothing to re-solve.">No choice to make: all ${s.pool.length} of your eligible cards go in</span>`}
           ${(st.excl[s.k] || []).length ? `<button class="btn" data-act="clearexcl">Clear ${st.excl[s.k].length} excluded</button>` : ""}
           ${ticks ? `<button class="btn" data-act="clearticks">Clear ticks</button>` : ""}</div>
         <div class="mut small" style="margin-top:4px">${s.pool.length <= s.size ? `You have exactly ${s.pool.length} eligible card${s.pool.length === 1 ? "" : "s"} for this ${s.size}-card set, so all of them go in. ` : ""}Tick a card once you've added it in-game. Lock keeps a card in, Exclude keeps it out.</div>
