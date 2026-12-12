@@ -228,6 +228,10 @@ assert.ok(worse <= 1);
   assert.ok(m("holo")({ holo: true }) && !m("holo")({}) && m("any")({}));
   assert.ok(!m("club:Nowhere FC")({ club: 1 }));
   const totw = C.matcher({ id: 99, req: "r3/3" }, ctx);
+  const T = require("../src/tags.js"), tt = T.TAGS.find(x => x.id === "totw");
+  assert.ok(tt.match({ rareflag: 19 }) && tt.match({ rareflag: 3 }) && !tt.match({ rareflag: 18 }), "TOTW bonus counts FUT Champions TOTW");
+  const fnT = T.fromFutnext([{ id: 18, rules: [{ kind: "eligible", key: "rareFlagId", scope: 2, values: [3] }], tiers: [{ requiredCards: 3, bonusPercent: 4 }] }])[0];
+  assert.ok(fnT && fnT.match({ rareflag: 19 }) && fnT.match({ rareflag: 3 }) && !fnT.match({ rareflag: 1 }), "FUTNEXT's TOTW bonus too");
   assert.ok(totw({ rareflag: 3 }) && totw({ rareflag: 19 }) && !totw({ rareflag: 18 }) && !totw({ rareflag: 1 }), "TOTW set takes TOTW and FUT Champions TOTW cards");
   console.log("ok  hosted set list: 256 sets parse; club/league/rarity names resolve; unknown names match nothing");
 }

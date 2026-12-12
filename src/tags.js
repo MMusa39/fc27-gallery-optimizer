@@ -32,7 +32,7 @@
     { id: "iconic", label: "Iconic", kind: "count", match: c => c.rareflag === 12, tiers: [[2, 10], [4, 15], [6, 25]] },
     { id: "heroic", label: "Heroic", kind: "count", match: c => c.rareflag === 72, tiers: [[2, 8], [4, 12], [6, 20]] },
     { id: "holo", label: "Holographic", kind: "count", match: c => c.holo, tiers: [[2, 8], [4, 12], [6, 20]] },
-    { id: "totw", label: "TOTW", kind: "count", match: c => c.rareflag === 3, tiers: [[3, 4], [6, 8], [10, 15]] },
+    { id: "totw", label: "TOTW", kind: "count", match: c => c.rareflag === 3 || c.rareflag === 19, tiers: [[3, 4], [6, 8], [10, 15]] }, // 19: FUT Champions TOTW
     { id: "handsOnly", label: "Hands Only", kind: "count", match: c => inZone(c, "GK"), tiers: [[3, 3], [6, 6], [10, 15]] },
     { id: "ambidextrous", label: "Ambidextrous", kind: "count", match: c => c.wf >= 5, tiers: [[3, 3], [5, 6], [10, 12]] },
     { id: "skilled", label: "Skilled", kind: "count", match: c => c.sm >= 5, tiers: [[3, 3], [5, 6], [10, 12]] },
@@ -88,7 +88,9 @@
       if (!ok || !Array.isArray(t.tiers) || !t.tiers.length) continue;
       const tiers = t.tiers.map(x => [x.requiredCards, x.bonusPercent]).sort((a, b) => a[0] - b[0]);
       const label = LABELS[t.id] || "Tag " + t.id;
-      const all = c => preds.every(p => p(c));
+      let all = c => preds.every(p => p(c));
+      // The game also counts FUT Champions (red) TOTW cards, rarity 19, as TOTW.
+      if (t.id === 18 && !group) { const base = all; all = c => base(c) || c.rareflag === 19; }
       if (group) out.push({ id: "fn" + t.id, label, kind: group.kind, key: group.key, filter: preds.length ? all : null, tiers });
       else out.push({ id: "fn" + t.id, label, kind: "count", match: all, tiers });
     }
