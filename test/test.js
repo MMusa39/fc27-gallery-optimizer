@@ -227,6 +227,8 @@ assert.ok(worse <= 1);
   assert.ok(m("rarity:Winter Wildcards")({ rareflag: 201 }) && !m("rarity:Winter Wildcards")({ rareflag: 3 }));
   assert.ok(m("holo")({ holo: true }) && !m("holo")({}) && m("any")({}));
   assert.ok(!m("club:Nowhere FC")({ club: 1 }));
+  const totw = C.matcher({ id: 99, req: "r3/3" }, ctx);
+  assert.ok(totw({ rareflag: 3 }) && totw({ rareflag: 19 }) && !totw({ rareflag: 18 }) && !totw({ rareflag: 1 }), "TOTW set takes TOTW and FUT Champions TOTW cards");
   console.log("ok  hosted set list: 256 sets parse; club/league/rarity names resolve; unknown names match nothing");
 }
 

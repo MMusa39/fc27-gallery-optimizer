@@ -452,7 +452,7 @@ if (window.__gxLoaded) { if (window.__gxOpen) window.__gxOpen(); return; }
   const RARITY_RULES = {
     127: c => [150, 22, 71].includes(c.rareflag),                          // Season 1: OTW, Destined for Glory, Future Stars
     128: (c, ctx) => /^POTM\b/i.test(ctx.rarityName(c.rareflag)),           // POTM (every league's POTM)
-    99: c => c.rareflag === 3,                                              // TOTW
+    99: c => c.rareflag === 3 || c.rareflag === 19,                         // TOTW, incl. FUT Champions (red) TOTW versions
     102: c => c.club === HERO_CLUB,                                          // Heroes (any hero version)
     113: c => !!c.holo,                                                      // Holographics
     114: c => c.rareflag === 87,                                             // Squad Foundations
