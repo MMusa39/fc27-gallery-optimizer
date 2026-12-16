@@ -739,10 +739,12 @@ with sync_playwright() as p:
             # Fodder: 84 = 1,000 (900 pts), 85 = 3,000 (1,500 pts), 86 = 7,000 (2,500 pts); 4,000 pts needed.
             # Cheapest by fodder value: 5x84 (5,000), then 85 + 3x84 (6,000), then 2x85 + 2x84 (8,000) ...
             assert rows[0].startswith("5\u00d784 |") and "| 5,000 |" in rows[0] and rows[1].startswith("85 + 3\u00d784 |"), rows[:3]
+            # 2x85 + 2x84 is beaten outright by 85 + 3x84 (same card count, each card no more valuable): not listed.
+            assert not any(r.startswith("2\u00d785 + 2\u00d784 |") for r in rows), rows
             sb.locator("button[data-combo]").first.click()
             sb.locator("text=Your mix").wait_for(timeout=30000)
             mix = sb.locator(".card").inner_text()
-            print(f"ok  SBC solver, rating combinations: {len(rows)} mixes ranked by fodder value even when the cards are untradeable ({rows[0].split(' |')[0]} first, then {rows[1].split(' |')[0]}); picking one fills in the cards")
+            print(f"ok  SBC solver, rating combinations: {len(rows)} mixes ranked by fodder value even when the cards are untradeable, beaten mixes dropped ({rows[0].split(' |')[0]} first, then {rows[1].split(' |')[0]}); picking one fills in the cards")
         ext.close()
 
 if errors:

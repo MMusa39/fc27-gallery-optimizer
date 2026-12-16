@@ -3877,6 +3877,7 @@ window.GallerySolver = (${solverSrc})(window);
       const rows = C.list.map((x, i) => `<tr><td><b>${esc(comboText(x.combo))}</b></td><td>${fmt(x.pts)}</td><td>${x.n}</td><td>${x.owned}${x.owned < x.n ? ` <span class="mut">(buy ${x.n - x.owned})</span>` : ""}</td><td>${fmt(x.coins)}</td><td>${x.buy ? fmt(x.buy) : '<span class="tag free">none</span>'}</td><td><button class="btn" data-combo="${i}">Use</button></td></tr>`).join("");
       res = `<h3>Rating combinations</h3>
         <div class="mut small">Ways to reach ${fmt(C.need)} points, ranked by fodder value: every card counts at the cheapest market price of its rating${C.futnext ? " (FUTNEXT)" : ""}, even if yours is untradeable, since it's an 84 (say) you could use elsewhere. Points are what a common card of that rating is worth (special versions are worth more). Your own cards fill each mix first; "To buy" is the coins for the rest.</div>
+        ${C.prices && C.prices.length ? `<div class="mut small" style="margin-top:6px">Fodder prices: ${C.prices.map(([r, p]) => `<b>${r}</b> ${fmt(p)}`).join(" \u00b7 ")}</div>` : ""}
         ${C.futnext ? "" : `<div class="note">No FUTNEXT prices, so ratings are valued by a rough estimate and only mixes you can make from your own cards are listed.</div>`}
         ${C.list.length ? `<table><tr><th>Ratings</th><th>Points</th><th>Cards</th><th>You own</th><th>Fodder value</th><th>To buy</th><th></th></tr>${rows}</table>` : `<div class="note">No mix of ratings in your range reaches the target.</div>`}`;
     } else if (r && r.ok && r.kind === "work") {
@@ -4038,7 +4039,7 @@ window.GallerySolver = (${solverSrc})(window);
       // Value ranks the mixes; a hair extra per card bought prefers your own cards when values tie.
       return { cost: k * unit(r) + (k - owned) * 0.01, coins: k * unit(r), buy, owned };
     };
-    const MAXN = 15, top = [];
+    const MAXN = 400, top = [];
     const dfs = (i, pts, n, acc, combo) => {
       if (pts >= need) {
         top.push({ combo: combo.slice(), pts, n, cost: acc.cost, coins: acc.coins, buy: acc.buy, owned: acc.owned });
@@ -4058,7 +4059,19 @@ window.GallerySolver = (${solverSrc})(window);
       }
     };
     dfs(0, 0, 0, { cost: 0, coins: 0, buy: 0, owned: 0 }, []);
-    return { list: top, own, fodder, base, need, limit, futnext: Object.keys(fodder).length > 0 };
+    // Drop mixes another mix beats outright: no more cards, card for card no more fodder value, and no
+    // more to buy (e.g. 6x84 + 83 when 6x84 + 81 does the job for less). Trade-offs stay.
+    const vec = x => x.combo.flatMap(([r, k]) => Array(k).fill(unit(r))).sort((a, b) => b - a);
+    const ratingsDesc = x => x.combo.flatMap(([r, k]) => Array(k).fill(r));
+    top.sort((a, b) => a.cost - b.cost || a.buy - b.buy || a.n - b.n || ratingsDesc(a).reduce((t, r) => t + r, 0) - ratingsDesc(b).reduce((t, r) => t + r, 0));
+    const kept = [];
+    for (const b of top) {
+      const vb = vec(b);
+      const beaten = kept.some(a => { const va = vec(a); return a.n <= b.n && a.buy <= b.buy && va.every((v, i) => v <= vb[i]); });
+      if (!beaten) kept.push(b);
+    }
+    const prices = ratings.filter(r => fodder[r]).map(r => [r, fodder[r].coins]);
+    return { list: kept.slice(0, 15), prices, own, fodder, base, need, limit, futnext: Object.keys(fodder).length > 0 };
   }
   const comboText = combo => combo.map(([r, k]) => (k > 1 ? `${k}\u00d7` : "") + r).join(" + ");
   // Turns a chosen mix into cards: yours first, then the cheapest card of that rating to buy (checked live).
