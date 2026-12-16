@@ -411,11 +411,11 @@
     let res = "";
     if (state.combos && !r) {
       const C = state.combos;
-      const rows = C.list.map((x, i) => `<tr><td><b>${esc(comboText(x.combo))}</b></td><td>${fmt(x.pts)}</td><td>${x.n}</td><td>${x.owned}${x.owned < x.n ? ` <span class="mut">(buy ${x.n - x.owned})</span>` : ""}</td><td>${x.coins ? fmt(x.coins) : '<span class="tag free">free</span>'}</td><td><button class="btn" data-combo="${i}">Use</button></td></tr>`).join("");
+      const rows = C.list.map((x, i) => `<tr><td><b>${esc(comboText(x.combo))}</b></td><td>${fmt(x.pts)}</td><td>${x.n}</td><td>${x.owned}${x.owned < x.n ? ` <span class="mut">(buy ${x.n - x.owned})</span>` : ""}</td><td>${fmt(x.coins)}</td><td>${x.buy ? fmt(x.buy) : '<span class="tag free">none</span>'}</td><td><button class="btn" data-combo="${i}">Use</button></td></tr>`).join("");
       res = `<h3>Rating combinations</h3>
-        <div class="mut small">Ways to reach ${fmt(C.need)} points, cheapest first. Points are what a common card of that rating is worth (special versions are worth more). Cost uses your own cards of that rating first (untradeables free, others at sell value), then the cheapest card of that rating on the market${C.futnext ? " (FUTNEXT prices)" : ""}.</div>
-        ${C.futnext ? "" : `<div class="note">No market prices (FUTNEXT isn't available or "Untradeable only" is on), so only mixes you can make from your own cards are listed.</div>`}
-        ${C.list.length ? `<table><tr><th>Ratings</th><th>Points</th><th>Cards</th><th>You own</th><th>Cost</th><th></th></tr>${rows}</table>` : `<div class="note">No mix of ratings in your range reaches the target.</div>`}`;
+        <div class="mut small">Ways to reach ${fmt(C.need)} points, ranked by fodder value: every card counts at the cheapest market price of its rating${C.futnext ? " (FUTNEXT)" : ""}, even if yours is untradeable, since it's an 84 (say) you could use elsewhere. Points are what a common card of that rating is worth (special versions are worth more). Your own cards fill each mix first; "To buy" is the coins for the rest.</div>
+        ${C.futnext ? "" : `<div class="note">No FUTNEXT prices, so ratings are valued by a rough estimate and only mixes you can make from your own cards are listed.</div>`}
+        ${C.list.length ? `<table><tr><th>Ratings</th><th>Points</th><th>Cards</th><th>You own</th><th>Fodder value</th><th>To buy</th><th></th></tr>${rows}</table>` : `<div class="note">No mix of ratings in your range reaches the target.</div>`}`;
     } else if (r && r.ok && r.kind === "work") {
       const owned = r.cards.filter(c => !c.buy).length, batches = Math.ceil(owned / r.limit);
       const rows = r.cards.map((c, i) => `<tr><td>${c.buy ? "" : Math.floor(r.cards.slice(0, i).filter(x => !x.buy).length / r.limit) + 1}</td><td>${esc(c.name)}${c.storage ? ' <span class="tag">storage</span>' : ""}</td><td>${c.rating}</td><td>${fmt(c.score)}</td><td>${priceCell(c)}</td><td><button class="x" data-x="${esc(c.id)}" title="Don't use this card">exclude</button></td></tr>`).join("");
@@ -529,8 +529,9 @@
   }
 
   // Rating combinations: every common card of a rating is worth the same points (84 = 830, 85 = 2,100,
-  // 86 = 4,100 ...), so a Work Area target can be met by mixes of ratings. Each mix is costed with your own
-  // cards of that rating first (cheapest first), then the cheapest card of that rating on the market.
+  // 86 = 4,100 ...), so a Work Area target can be met by mixes of ratings. Mixes are ranked by fodder value:
+  // each card counts at the cheapest market price of its rating, even if yours is untradeable (using it
+  // still uses up an 84 you could use elsewhere). Your own cards fill a mix first; the rest are to buy.
   async function ratingCombos(f) {
     const api = A(), { ch, need, limit } = workInfo();
     const { reqs } = parseReqs(ch, 0);
@@ -556,25 +557,23 @@
     for (const r in own) own[r].sort((a, b) => a.cost - b.cost);
     // Cheapest common card of each rating on the market (FUTNEXT prices).
     const fodder = {};
-    if (!f.untradeableOnly && await api.futnextHere()) {
-      const ownedDefs = new Set(mine.map(c => String(c.definitionId)));
+    if (await api.futnextHere()) {
       const ask = [];
-      for (const r of ratings) ask.push(...market.filter(c => c.rating === r && !ownedDefs.has(String(c.id))).slice(0, 60));
+      for (const r of ratings) ask.push(...market.filter(c => c.rating === r).slice(0, 60));
       const pr = await api.getPrices(ask.map(c => String(c.id)), (d, n) => say(`Getting fodder prices from FUTNEXT: ${d} of ${n}\u2026`));
       for (const c of ask) {
         const p = pr.prices[c.id];
         if (p > 0 && (!fodder[c.rating] || p < fodder[c.rating].coins)) fodder[c.rating] = { card: c, coins: p };
       }
     }
+    const unit = r => (fodder[r] ? fodder[r].coins : roughValue(r)); // what one card of this rating is worth
     const costK = (r, k) => {
-      const o = own[r] || [];
-      if (k > o.length && !fodder[r]) return null;
-      let cost = 0, coins = 0, buy = 0;
-      for (let j = 0; j < k; j++) {
-        if (j < o.length) { cost += o[j].cost; coins += o[j].coins; }
-        else { cost += fodder[r].coins; coins += fodder[r].coins; buy += fodder[r].coins; }
-      }
-      return { cost, coins, buy, owned: Math.min(k, o.length) };
+      const o = own[r] || [], owned = Math.min(k, o.length);
+      const canBuy = fodder[r] && !f.untradeableOnly;
+      if (k > o.length && !canBuy) return null;
+      const buy = (k - owned) * (canBuy ? fodder[r].coins : 0);
+      // Value ranks the mixes; a hair extra per card bought prefers your own cards when values tie.
+      return { cost: k * unit(r) + (k - owned) * 0.01, coins: k * unit(r), buy, owned };
     };
     const MAXN = 15, top = [];
     const dfs = (i, pts, n, acc, combo) => {
