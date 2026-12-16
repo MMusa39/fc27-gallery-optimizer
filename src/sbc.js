@@ -221,6 +221,60 @@
     return { cards: priced };
   }
 
+  // ---------- live market check ----------
+  // A price only counts once at least 3 of that card are listed at or below it, so the price we use
+  // is the 3rd-cheapest Buy Now listing. Searches go one at a time, 2-4 s apart (as FUTNEXT does),
+  // to stay well clear of EA's search limits.
+  const TIERS = [{ min: 100000, inc: 1000 }, { min: 50000, inc: 500 }, { min: 10000, inc: 250 }, { min: 1000, inc: 100 }, { min: 150, inc: 50 }, { min: 0, inc: 150 }];
+  const tiers = () => (window.UTCurrencyInputControl && UTCurrencyInputControl.PRICE_TIERS) || TIERS; // eslint-disable-line no-undef
+  const incAt = v => tiers().find(t => v >= t.min).inc;
+  const roundStep = v => { v = Math.max(200, Math.round(v)); const i = incAt(v); return Math.round(v / i) * i; };
+  const stepBelow = v => Math.max(150, v - incAt(v - 1));
+  const LIVE_KEY = "gx-live-prices-v1", LIVE_TTL = 15 * 60e3;
+  const liveCache = (() => { try { return JSON.parse(localStorage.getItem(LIVE_KEY) || "{}"); } catch (_) { return {}; } })();
+  let lastSearch = 0, searches = 0;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  async function marketSearch(defId, maxBuy) {
+    const gap = window.__gxSearchGapMs != null ? window.__gxSearchGapMs : 2000 + Math.random() * 2000;
+    const wait = lastSearch + gap - Date.now();
+    if (wait > 0) await sleep(wait);
+    const c = new UTSearchCriteriaDTO(); // eslint-disable-line no-undef
+    c.type = "player"; c.defId = [defId]; c.maxBuy = maxBuy;
+    try { c.category = SearchCategory.ANY; } catch (_) {} // eslint-disable-line no-undef
+    const bids = [0, 150, 200, 250, 300].filter(b => b < maxBuy - 100);
+    c.minBid = bids[Math.floor(Math.random() * bids.length)] || 0; // varies the search, as the Web App's own repeat searches do
+    try { svc().Item.clearTransferMarketCache(); } catch (_) {}
+    const r = await A().observe(svc().Item.searchTransferMarket(c, 1));
+    lastSearch = Date.now(); searches++;
+    if (!r || !r.success) { const e = new Error("EA stopped answering market searches" + (r && r.status ? ` (status ${r.status})` : "")); e.market = true; throw e; }
+    const items = (r.data && r.data.items) || (r.response && r.response.items) || [];
+    if (items.some(i => i.definitionId !== defId)) return { prices: [], full: false }; // EA filled in other cards: none of this one
+    const prices = items.map(i => { try { return (i._auction || i.getAuctionData()).buyNowPrice; } catch (_) { return 0; } })
+      .filter(p => p > 0 && p <= maxBuy).sort((a, b) => a - b);
+    return { prices, full: items.length >= 20 };
+  }
+  // -> { price } (3rd-cheapest listing) or { price: null, cap } when fewer than 3 are listed up to `cap`.
+  async function livePrice(defId, ref) {
+    const key = platformKey() + ":" + defId, hit = liveCache[key];
+    if (hit && Date.now() - hit[1] < LIVE_TTL) return { price: hit[0], cached: true };
+    let cap = roundStep(ref), found = null;
+    for (let k = 0; k < 4 && !found; k++) {
+      const r = await marketSearch(defId, cap);
+      if (r.prices.length >= 3) found = { price: r.prices[2], full: r.full };
+      else cap = roundStep(cap * (k < 2 ? 1.2 : 1.5));
+    }
+    if (!found) return { price: null, cap: stepBelow(cap) };
+    // A full page may hide cheaper listings: look lower while 3 or more still show up.
+    for (let k = 0; k < 3 && found.full; k++) {
+      const r = await marketSearch(defId, stepBelow(found.price));
+      if (r.prices.length >= 3) found = { price: r.prices[2], full: r.full }; else break;
+    }
+    liveCache[key] = [found.price, Date.now()];
+    try { localStorage.setItem(LIVE_KEY, JSON.stringify(liveCache)); } catch (_) {}
+    return { price: found.price };
+  }
+  const platformKey = () => { try { return A().platform(); } catch (_) { return "x"; } };
+
   // ---------- placing the squad (never submits) ----------
   async function fillSquad(ch, plan) {
     const sq = ch.squad;
@@ -249,7 +303,7 @@
 
   // ---------- panel ----------
   const KEY = "gx-sbc-filters-v1";
-  const defaults = { minRating: 40, maxRating: 99, untradeableOnly: false, quality: [1, 2, 3], specials: true, excludeActive: true, storage: true, excluded: [], seconds: 8, buyIfNeeded: true, buyAlways: false };
+  const defaults = { minRating: 40, maxRating: 99, untradeableOnly: false, quality: [1, 2, 3], specials: true, excludeActive: true, storage: true, excluded: [], seconds: 8, buyIfNeeded: true, buyAlways: false, liveCheck: true };
   const loadF = () => { try { return Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { return Object.assign({}, defaults); } };
   const saveF = f => { try { localStorage.setItem(KEY, JSON.stringify(f)); } catch (_) {} };
   let host = null, root = null, fab = null, state = { busy: false, msg: "", result: null, check: null };
@@ -269,7 +323,7 @@
     input[type=number]{width:62px;background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px}
     .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}.stat{background:#101d31;border:1px solid #1f3049;border-radius:10px;padding:10px}.stat b{display:block;font-size:18px;margin-top:2px}
     table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}td,th{padding:6px 8px;border-bottom:1px solid #1c2b42;text-align:left}th{color:#8ea3bd;font-weight:600}
-    .tag{display:inline-block;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700;background:#16263d}.tag.free{background:#123c2f;color:#5ff0c4}.tag.est{background:#3a2d12;color:#ffd36b}.tag.buy{background:#3a1d12;color:#ffb38a}
+    .tag{display:inline-block;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700;background:#16263d}.tag.free{background:#123c2f;color:#5ff0c4}.tag.est{background:#3a2d12;color:#ffd36b}.tag.buy{background:#3a1d12;color:#ffb38a}.tag.ok{background:#123c2f;color:#5ff0c4}
     .x{background:none;border:0;color:#ff9b9b;cursor:pointer;font-size:12px}
     .note{background:#2a2108;border:1px solid #5a4510;color:#ffe2a0;border-radius:10px;padding:9px 12px;margin-top:10px;font-size:13px}
     .good{background:#0d2a20;border-color:#1f7a5c;color:#b6f5dc}
@@ -290,6 +344,13 @@
   function closePanel() { if (root) root.querySelector(".wrap").hidden = true; }
   function openPanel() { ensureHost(); state = { busy: false, msg: "", result: null, check: null }; root.querySelector(".wrap").hidden = false; draw(); }
 
+  function priceCell(c) {
+    if (!c.tradeable) return '<span class="tag free">untradeable</span>';
+    const live = c.live && !c.thin ? ` <span class="tag ok" title="${c.ref !== c.coins ? "Reference price " + fmt(c.ref) + ". " : ""}At least 3 listed at or below this price.">market \u2713</span>` : "";
+    const thin = c.thin ? ` <span class="tag est" title="Fewer than 3 listed up to ${fmt(c.thin)}">few listed</span>` : "";
+    const v = c.buy ? `<span class="tag buy">buy ${fmt(c.coins)}</span>` : c.estimated && !c.live ? `<span class="tag est">~${fmt(c.coins)}</span>` : fmt(c.coins);
+    return v + live + thin;
+  }
   function draw() {
     const wrap = root.querySelector(".wrap");
     const ch = current;
@@ -307,10 +368,12 @@
     const r = state.result;
     let res = "";
     if (r && r.ok) {
-      const rows = r.plan.map(p => `<tr><td>${esc(posName(p.pos))}</td><td>${esc(p.card.name)}</td><td>${p.card.rating}</td><td>${p.chem}</td><td>${p.card.buy ? `<span class="tag buy">buy ${fmt(p.card.coins)}</span>` : p.card.tradeable ? (p.card.estimated ? `<span class="tag est">~${fmt(p.card.coins)}</span>` : fmt(p.card.coins)) : '<span class="tag free">untradeable</span>'}</td><td><button class="x" data-x="${esc(p.card.id)}" title="Don't use this card">exclude</button></td></tr>`).join("");
+      const rows = r.plan.map(p => `<tr><td>${esc(posName(p.pos))}</td><td>${esc(p.card.name)}</td><td>${p.card.rating}</td><td>${p.chem}</td><td>${priceCell(p.card)}</td><td><button class="x" data-x="${esc(p.card.id)}" title="Don't use this card">exclude</button></td></tr>`).join("");
       res = `<h3>Solution</h3>
         <div class="stats"><div class="stat"><span class="mut small">Cost (sell value used${r.buyCoins ? " + buys" : ""})</span><b>${fmt(r.coins)}</b></div>${r.buyCoins ? `<div class="stat"><span class="mut small">Coins to buy ${r.buys} card${r.buys === 1 ? "" : "s"}</span><b>${fmt(r.buyCoins)}</b></div>` : ""}<div class="stat"><span class="mut small">Squad rating</span><b>${r.check.rating}</b></div><div class="stat"><span class="mut small">Chemistry</span><b>${r.check.teamChem}</b></div><div class="stat"><span class="mut small">Result</span><b>${r.proven ? "Proven cheapest" : "Best found"}</b></div></div>
         ${!r.proven && r.floor != null ? `<div class="note">No squad can cost less than ${fmt(r.floor)} (cheapest with chemistry left out). This one costs ${fmt(r.coins)}.</div>` : ""}
+        ${r.checked ? `<div class="note good">${r.checked} tradeable card${r.checked === 1 ? "" : "s"} checked on the market: each price is one at which at least 3 are listed.${r.proven ? " \u201cProven cheapest\u201d uses those prices, and FUTNEXT prices for cards it didn't pick." : ""}</div>` : ""}
+        ${r.liveNote ? `<div class="note">${esc(r.liveNote)}</div>` : ""}
         ${r.estimated ? `<div class="note">${r.estimated} card prices are rough estimates (no FUTNEXT price).</div>` : ""}
         <table><tr><th>Slot</th><th>Player</th><th>OVR</th><th>Chem</th><th>Value</th><th></th></tr>${rows}</table>
         <div class="row" style="margin-top:12px"><span class="mut small">Placing replaces the players in this squad${r.buys ? "; cards to buy go in as placeholders" : ""}. Nothing is submitted.</span><span class="sp"></span><button class="btn pri" data-a="fill" ${state.busy ? "disabled" : ""}>Place in squad</button></div>`;
@@ -330,6 +393,7 @@
         <label><input type="checkbox" data-f="storage" ${f.storage ? "checked" : ""}> Use SBC storage</label>
         <label><input type="checkbox" data-f="buyIfNeeded" ${f.buyIfNeeded ? "checked" : ""}> Suggest cards to buy if my club can't do it</label>
         <label><input type="checkbox" data-f="buyAlways" ${f.buyAlways ? "checked" : ""}> Also buy when that's cheaper than using my cards</label>
+        <label><input type="checkbox" data-f="liveCheck" ${f.liveCheck ? "checked" : ""}> Check prices on the market (3+ listed)</label>
         <label>Search for <input type="number" data-f="seconds" value="${f.seconds}" min="3" max="60"> seconds</label>
         ${f.excluded.length ? `<label>${f.excluded.length} excluded card${f.excluded.length === 1 ? "" : "s"} <button class="x" data-a="unexclude">clear</button></label>` : ""}
       </div>
@@ -374,22 +438,56 @@
         onProgress: p => { state.msg = `Searching… best so far ${fmt(p.cost)}`; const el = root.querySelector(".row .mut.small"); if (el) el.textContent = state.msg; },
       });
       const canBuy = !f.untradeableOnly;
-      let r = f.buyAlways && canBuy ? { ok: false } : await run(cards);
+      let pool = cards;
+      let r = f.buyAlways && canBuy ? { ok: false } : await run(pool);
       let marketNote = "";
       if (!r.ok && canBuy && (f.buyIfNeeded || f.buyAlways)) {
         say(f.buyAlways ? "Looking at market prices…" : "Your club can't complete this. Looking for cards to buy…");
         const m = await marketPool(f, cards, reqs, slots, say);
         if (m.error) marketNote = m.error;
-        else { say(`Searching ${cards.length} of your cards and ${m.cards.length} to buy…`); r = await run(cards.concat(m.cards)); }
+        else { say(`Searching ${cards.length} of your cards and ${m.cards.length} to buy…`); pool = cards.concat(m.cards); r = await run(pool); }
+      }
+      // Check the chosen tradeable cards on the market; if a price moves, solve again with it.
+      let liveNote = "";
+      if (r.ok && f.liveCheck) {
+        try {
+          for (let round = 0; round < 6 && r.ok; round++) {
+            const todo = r.squad.map(q => q.card).filter(c => c.tradeable && c.coins > 0 && !c.live);
+            if (!todo.length) break;
+            let changed = false;
+            for (let i = 0; i < todo.length; i++) {
+              const c = todo[i];
+              say(`Checking the market: ${c.name} (${i + 1} of ${todo.length}, ${searches} searches so far)…`);
+              const lp = await livePrice(c.definitionId, c.coins);
+              c.live = true; c.ref = c.coins;
+              if (lp.price == null) {
+                if (c.buy) { c.gone = true; changed = true; } // fewer than 3 for sale: don't plan on buying it
+                else c.thin = lp.cap; // your card: keep it, but say the market is thin
+                continue;
+              }
+              if (lp.price !== c.coins) { c.coins = lp.price; c.cost = c.coins + Math.max(0, c.rating - 45) * 0.01; changed = true; }
+            }
+            if (!changed) break;
+            pool = pool.filter(c => !c.gone);
+            say(`Prices moved. Solving again…`);
+            r = await run(pool);
+          }
+        } catch (e) {
+          if (!e.market) throw e;
+          liveNote = e.message + ", so some prices weren't checked. Try again in a few minutes.";
+        }
       }
       if (r.ok) {
+        r.coins = r.squad.reduce((t, q) => t + q.card.coins, 0);
+        r.liveNote = liveNote;
+        r.checked = r.squad.filter(q => q.card.live).length;
         const buys = r.squad.filter(q => q.card.buy);
         r.buys = buys.length; r.buyCoins = buys.reduce((t, q) => t + q.card.coins, 0);
       } else if (marketNote) r.reason = (r.reason || "No squad found") + ". " + marketNote;
       if (r.ok) {
         const ch2 = M.chemistry(r.squad);
         r.plan = r.squad.map((q, j) => ({ index: q.slot.index, pos: q.slot.pos, card: q.card, chem: ch2[j] }));
-        r.estimated = r.squad.filter(q => q.card.estimated).length;
+        r.estimated = r.squad.filter(q => q.card.estimated && !q.card.live).length;
       }
       if (!r.ok && skipped.length) r.reason = (r.reason || "No squad found") + ". Some requirements aren't modelled; see the list.";
       if (r.ok && r.coins === 0) r.proven = true; // nothing can cost less than free

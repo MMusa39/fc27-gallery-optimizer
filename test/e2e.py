@@ -162,6 +162,12 @@ SBC_MOCK = """() => {
         it.databaseId = it.definitionId; it.possiblePositions = [it.preferredPosition]; window.__clubIds.push(String(it.id)); });
       cb(x, r); }); } }; };
   S.Item.searchStorageItems = () => obs({ success: true, response: { items: [], retrievedAll: true } });
+  // Transfer market: listings by card; prices above maxBuy are filtered out like EA does.
+  window.__gxSearchGapMs = 20; window.__listings = {}; window.__searches = [];
+  S.Item.clearTransferMarketCache = () => {};
+  S.Item.searchTransferMarket = c => { const d = c.defId[0]; window.__searches.push([d, c.maxBuy]);
+    const items = (window.__listings[d] || []).filter(p => p <= c.maxBuy).map(p => ({ definitionId: d, _auction: { buyNowPrice: p } }));
+    return obs({ success: true, status: 200, data: { items } }); };
   S.Squad = { getActiveSquadId: () => 1, requestSquadById: () => obs({ success: true, data: { squad: { getPlayers: () => [] } } }) };
   function Squad(pos) { this.slots = pos.map(p => ({ item: { isValid: () => false }, isBrick: () => false, getPosition: () => p })); }
   Squad.prototype.getFieldPlayers = function () { return this.slots; };
@@ -663,6 +669,7 @@ with sync_playwright() as p:
                                              Object.assign({}, base, { id: '880002', defId: 880002, playerId: 2, name: 'Pricey', nation: 999, rating: 61 })];
               api.futnextHere = async () => true;
               api.getPrices = async ids => ({ prices: { 880001: 400, 880002: 2500 }, asked: ids.length, failed: 0 });
+              window.__listings = { 880001: [600, 350, 450, 400], 880002: [2500, 2500, 2600] }; window.__searches = [];
               const r = window.__ch.eligibilityRequirements[2];
               r.kvPairs = { _collection: { 10: [999] } }; r.buildString = () => 'Nation 999: Min. 1 Player';
             }""")
@@ -670,11 +677,14 @@ with sync_playwright() as p:
             sb.locator("button[data-a=solve]").click()
             sb.locator("text=Solution").wait_for(timeout=60000)
             body = sb.locator(".card").inner_text()
-            assert "Buy Me" in body and "buy 400" in body and "Pricey" not in body, body[-600:]
+            # FUTNEXT says 400, but only 2 are listed at 400 or less: the price that counts is 450 (3 listed).
+            assert "Buy Me" in body and "buy 450" in body and "market \u2713" in body and "Pricey" not in body, body[-700:]
+            srch = xp.evaluate("window.__searches")
+            assert [880001, 400] in srch and all(d != 880002 for d, _ in srch), srch
             sb.locator("button[data-a=fill]").click()
             sb.locator("text=Placed").wait_for(timeout=20000)
             assert 880001 in xp.evaluate("window.__saved")
-            print("ok  SBC solver: when the club can't meet a rule, it suggests the cheapest card to buy (400 over 2,500) and places it as a placeholder")
+            print(f"ok  SBC solver: when the club can't meet a rule, it suggests the cheapest card to buy and checks it on the market (FUTNEXT 400, but 3 listed only up to 450, in {len(srch)} searches); placed as a placeholder")
         ext.close()
 
 if errors:
