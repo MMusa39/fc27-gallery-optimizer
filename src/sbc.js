@@ -12,26 +12,14 @@
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const fmt = n => Math.round(n).toLocaleString("en-US");
 
-  // ---------- GLPK through the extension ----------
-  let reqId = 0;
-  function relay(msg, ms) {
-    return new Promise((res, rej) => {
-      const id = "gx" + Date.now().toString(36) + (++reqId);
-      const timer = setTimeout(() => { window.removeEventListener("message", on); rej(new Error("no answer")); }, ms);
-      function on(e) {
-        const d = e.data;
-        if (e.source !== window || !d || d.gxGlpk !== "res" || d.id !== id) return;
-        clearTimeout(timer); window.removeEventListener("message", on); res(d);
-      }
-      window.addEventListener("message", on);
-      window.postMessage(Object.assign({ gxGlpk: "req", id }, msg), "*");
-    });
-  }
-  let glpkHere = null;
+  // ---------- GLPK, in this page ----------
+  // Bundled with the rest (see tools/build-bookmarklet.js); its glpk.wasm downloads from GitHub on first use.
+  let glpkP = null;
   async function engine() {
-    if (glpkHere === null) glpkHere = await relay({ op: "ping" }, 1500).then(r => !!r.ok, () => false);
-    if (!glpkHere) return null;
-    return { solve: (lp, options) => relay({ op: "solve", lp, options }, 180000).then(r => { if (!r.ok) throw new Error(r.error || "GLPK failed"); return { result: r.result }; }) };
+    if (!window.GalleryGLPK) return null;
+    if (!glpkP) glpkP = window.GalleryGLPK().catch(e => { glpkP = null; console.warn("[gx] GLPK didn't load", e); return null; });
+    const g = await glpkP;
+    return g ? { solve: async (lp, options) => g.solve(lp, options) } : null;
   }
 
   // ---------- the open challenge ----------

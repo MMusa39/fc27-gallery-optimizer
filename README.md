@@ -11,7 +11,7 @@ It also has an **SBC solver**: on any SBC challenge it finds the cheapest squad 
 3. Click **Load unpacked** and select the unzipped folder.
 4. Open the [Web App](https://www.ea.com/ea-sports-fc/ultimate-team/web-app/), log in, and click the green **Gallery** button in the bottom-right corner.
 
-**Updates are automatic.** Each time the Web App opens, the extension loads the latest version from this repository (`dist/gx.js`), the same file the phone bookmark uses. If GitHub can't be reached, it uses the copy built into the extension. You only need to reinstall if `manifest.json`, `src/hook.js`, `src/loader.js`, `src/background.js` or `vendor/` change (version 3.0 added the SBC solver's background worker, so it needs one reinstall).
+**Updates are automatic.** Each time the Web App opens, the extension loads the latest version from this repository (`dist/gx.js`), the same file the phone bookmark uses. If GitHub can't be reached, it uses the copy built into the extension. You only need to reinstall if `manifest.json`, `src/hook.js` or `src/loader.js` change.
 
 ## On a phone (no extension needed)
 
@@ -88,7 +88,7 @@ Open an SBC challenge's squad in the Web App and click the blue **SBC SOLVER** b
 - **Proven cheapest vs Best found:** without chemistry requirements the answer is proven cheapest. With chemistry it searches for the set time and says **Best found**, with the lowest cost any squad could have.
 - Requirements it can't model yet are marked in yellow; check those yourself.
 
-The exact optimiser is [GLPK](https://www.gnu.org/software/glpk/) (WebAssembly build from [glpk.js](https://github.com/jvail/glpk.js)), which runs in the extension's background worker. The phone bookmark has no background worker, so there it uses the search only.
+The exact optimiser is [GLPK](https://www.gnu.org/software/glpk/) (WebAssembly build from [glpk.js](https://github.com/jvail/glpk.js), in `vendor/glpk/`). Its JavaScript is part of `dist/gx.js` and its `glpk.wasm` downloads from this repository the first time you solve, so it updates like everything else and works from the phone bookmark too.
 
 ## Where the Gallery history comes from
 
@@ -146,7 +146,7 @@ The tag rules match FUTNEXT's tag definitions:
 - `src/`: the source. The installed extension runs only `src/hook.js` (watches the Web App's responses) and `src/loader.js` (loads `dist/gx.js`).
 - `dist/gx.js`: all of `src/` in one file. The extension and the phone bookmark both load it from GitHub, so pushing a new build updates everyone. Rebuild it with `node tools/build-bookmarklet.js` after changing `src/`.
 - `catalog/catalog.json`: the hosted set list.
-- `src/background.js` and `vendor/glpk/`: the extension's background worker, which runs GLPK for the SBC solver.
+- `vendor/glpk/`: GLPK for the SBC solver (bundled into `dist/gx.js`; `glpk.wasm` is fetched from here).
 
 ## Licence
 

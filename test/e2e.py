@@ -495,7 +495,7 @@ with sync_playwright() as p:
         u = r.request.url
         if "/fut/items/images/" in u: return route(r)
         if "/ut/game/" in u: return route(r)
-        return r.fulfill(body=BARE, content_type="text/html", headers={"Content-Security-Policy": "script-src 'self' 'unsafe-inline'"})
+        return r.fulfill(body=BARE, content_type="text/html", headers={"Content-Security-Policy": "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'"})
     def raw_route(r):
         if "dist/gx.js" in r.request.url: return r.fulfill(body=GX, content_type="text/plain", headers={"Access-Control-Allow-Origin": "*"})
         return r.fulfill(json=hosted, headers={"Access-Control-Allow-Origin": "*"})
@@ -607,6 +607,8 @@ with sync_playwright() as p:
         ext = p.chromium.launch_persistent_context(tempfile.mkdtemp(), executable_path="/usr/bin/google-chrome", headless=False,
             args=["--headless=new", "--no-sandbox", f"--disable-extensions-except={ROOT}", f"--load-extension={ROOT}"], viewport={"width": 1280, "height": 800})
         def ext_raw(r, *_, online=online):
+            if "glpk.wasm" in r.request.url:
+                return r.fulfill(body=(ROOT / "vendor/glpk/glpk.wasm").read_bytes(), content_type="application/octet-stream", headers={"Access-Control-Allow-Origin": "*"})
             if "dist/gx.js" in r.request.url:
                 if not online: return r.abort()
                 return r.fulfill(body=GX.replace("\n", "\nwindow.__gxFrom = 'github';\n", 1), content_type="text/plain", headers={"Access-Control-Allow-Origin": "*"})
@@ -652,7 +654,7 @@ with sync_playwright() as p:
             assert len([x for x in saved if x]) == 11 and not xp.evaluate("window.__submitted"), saved
             club_ids = set(xp.evaluate("window.__clubIds"))
             assert all(str(x) in club_ids for x in saved if x)
-            print(f"ok  SBC solver: requirements read, GLPK ran in the background worker, {rows} players placed (all from the club), nothing submitted; " + stats.replace(chr(10), " "))
+            print(f"ok  SBC solver: requirements read, GLPK ran in the page (wasm from GitHub), {rows} players placed (all from the club), nothing submitted; " + stats.replace(chr(10), " "))
             # Buy fallback: nobody in the club is from nation 999, so the solver must suggest a card to buy.
             xp.evaluate("""() => {
               const api = window.__gxApi;
