@@ -182,6 +182,8 @@ SBC_MOCK = """() => {
   S.SBC = { saveChallenge: ch => { window.__saved = ch.squad.getPlayers().map(p => p.item && p.item.id); return obs({ success: true }); },
     sbcDAO: { loadChallenge: () => obs({ success: true, data: { squad } }) },
     submitChallenge: () => { window.__submitted = true; throw new Error("must not submit"); } };
+  // The solver must never buy: any bid or buy call is recorded and fails the test.
+  S.Item.bid = () => { window.__bought = true; throw new Error("must not buy"); };
   window.UTSBCSquadDetailPanelView = function () {};
   UTSBCSquadDetailPanelView.prototype.render = function () {};
   UTSBCSquadDetailPanelView.prototype.destroyGeneratedElements = function () {};
@@ -678,13 +680,14 @@ with sync_playwright() as p:
             sb.locator("text=Solution").wait_for(timeout=60000)
             body = sb.locator(".card").inner_text()
             # FUTNEXT says 400, but only 2 are listed at 400 or less: the price that counts is 450 (3 listed).
-            assert "Buy Me" in body and "buy 450" in body and "market \u2713" in body and "Pricey" not in body, body[-700:]
+            assert "Buy Me" in body and "to buy \u00b7 450" in body and "market \u2713" in body and "Pricey" not in body, body[-700:]
             srch = xp.evaluate("window.__searches")
             assert [880001, 400] in srch and all(d != 880002 for d, _ in srch), srch
             sb.locator("button[data-a=fill]").click()
             sb.locator("text=Placed").wait_for(timeout=20000)
             assert 880001 in xp.evaluate("window.__saved")
-            print(f"ok  SBC solver: when the club can't meet a rule, it suggests the cheapest card to buy and checks it on the market (FUTNEXT 400, but 3 listed only up to 450, in {len(srch)} searches); placed as a placeholder")
+            assert not xp.evaluate("window.__bought") and not xp.evaluate("window.__submitted")
+            print(f"ok  SBC solver: when the club can't meet a rule, it suggests the cheapest card to buy and checks it on the market (FUTNEXT 400, but 3 listed only up to 450, in {len(srch)} searches); placed as a placeholder; nothing bought or submitted")
         ext.close()
 
 if errors:

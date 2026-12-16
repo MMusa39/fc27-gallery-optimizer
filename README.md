@@ -2,7 +2,7 @@
 
 A Chrome extension for the FC 27 Ultimate Team Web App. It lists the Gallery sets, and its **Solve** button picks the highest-scoring cards for any set from your full Gallery history (every card you've ever owned), including the tag bonuses that the in-game Autocomplete ignores. You add the cards and grade the set yourself in-game.
 
-It also has an **SBC solver**: on any SBC challenge it finds the cheapest squad from your club and SBC storage that meets the requirements, and can place it in the squad for you (it never submits).
+It also has an **SBC solver**: on any SBC challenge it finds the cheapest squad from your club and SBC storage that meets the requirements, and can place it in the squad for you. It never buys cards and never submits: it only suggests cards to buy, and you press Submit yourself.
 
 ## Install
 
@@ -83,9 +83,9 @@ Open an SBC challenge's squad in the Web App and click the blue **SBC SOLVER** b
 
 - **Cost:** untradeable cards are free; tradeable cards cost what you could sell them for (FUTNEXT prices, so install FUTNEXT for real numbers; without it, prices are rough estimates by rating). Among free cards it uses lower-rated ones first.
 - **Filters:** rating range, untradeable only, bronze / silver / gold, special cards allowed, keep your active squad out, use SBC storage, and cards you exclude from a solution.
-- **Cards to buy:** if your club can't complete the SBC, it suggests the cheapest cards to buy (market prices from FUTNEXT; needs one Gallery Sync so it knows every card). You can also let it buy whenever that's cheaper than using your own cards.
+- **Cards to buy:** if your club can't complete the SBC, it suggests the cheapest cards to buy (market prices from FUTNEXT; needs one Gallery Sync so it knows every card). You can also have it suggest buys whenever that's cheaper than using your own cards. It never buys anything itself.
 - **Market check (on by default):** prices from FUTNEXT guide the search, then every tradeable card in the answer is checked on the transfer market. A price only counts when at least 3 of that card are listed at or below it (so the price used is the 3rd-cheapest listing); a card to buy with fewer than 3 listed is dropped. If any price moves, it solves again. Searches run one at a time, 2-4 seconds apart, and results are kept for 15 minutes.
-- **Place in squad** puts the players in the challenge's squad (cards to buy go in as placeholders). It never submits; check the squad and submit yourself.
+- **Place in squad** puts the players in the challenge's squad (cards to buy go in as placeholders for you to buy). It never buys or submits; check the squad and press Submit yourself.
 - **Proven cheapest vs Best found:** without chemistry requirements the answer is proven cheapest. With chemistry it searches for the set time and says **Best found**, with the lowest cost any squad could have.
 - Requirements it can't model yet are marked in yellow; check those yourself.
 

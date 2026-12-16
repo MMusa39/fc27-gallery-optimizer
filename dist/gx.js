@@ -3429,7 +3429,8 @@ window.GallerySolver = (${solverSrc})(window);
 // ---- src/sbc.js ----
 // SBC solver: on an SBC challenge's squad page, finds the cheapest squad from your club and SBC
 // storage that meets the challenge's requirements (with your filters), and can place it in the
-// squad. It never submits. GLPK runs in the extension's background worker (src/background.js);
+// squad. It never buys and never submits: cards to buy are only suggested, and you press Submit yourself.
+// GLPK runs in this page (bundled; its wasm comes from GitHub);
 // without it (the phone bookmark) the search still runs, without proofs.
 (function () {
   "use strict";
@@ -3780,7 +3781,7 @@ window.GallerySolver = (${solverSrc})(window);
     if (!c.tradeable) return '<span class="tag free">untradeable</span>';
     const live = c.live && !c.thin ? ` <span class="tag ok" title="${c.ref !== c.coins ? "Reference price " + fmt(c.ref) + ". " : ""}At least 3 listed at or below this price.">market \u2713</span>` : "";
     const thin = c.thin ? ` <span class="tag est" title="Fewer than 3 listed up to ${fmt(c.thin)}">few listed</span>` : "";
-    const v = c.buy ? `<span class="tag buy">buy ${fmt(c.coins)}</span>` : c.estimated && !c.live ? `<span class="tag est">~${fmt(c.coins)}</span>` : fmt(c.coins);
+    const v = c.buy ? `<span class="tag buy" title="Not owned: buy it yourself before submitting">to buy \u00b7 ${fmt(c.coins)}</span>` : c.estimated && !c.live ? `<span class="tag est">~${fmt(c.coins)}</span>` : fmt(c.coins);
     return v + live + thin;
   }
   function draw() {
@@ -3802,13 +3803,13 @@ window.GallerySolver = (${solverSrc})(window);
     if (r && r.ok) {
       const rows = r.plan.map(p => `<tr><td>${esc(posName(p.pos))}</td><td>${esc(p.card.name)}</td><td>${p.card.rating}</td><td>${p.chem}</td><td>${priceCell(p.card)}</td><td><button class="x" data-x="${esc(p.card.id)}" title="Don't use this card">exclude</button></td></tr>`).join("");
       res = `<h3>Solution</h3>
-        <div class="stats"><div class="stat"><span class="mut small">Cost (sell value used${r.buyCoins ? " + buys" : ""})</span><b>${fmt(r.coins)}</b></div>${r.buyCoins ? `<div class="stat"><span class="mut small">Coins to buy ${r.buys} card${r.buys === 1 ? "" : "s"}</span><b>${fmt(r.buyCoins)}</b></div>` : ""}<div class="stat"><span class="mut small">Squad rating</span><b>${r.check.rating}</b></div><div class="stat"><span class="mut small">Chemistry</span><b>${r.check.teamChem}</b></div><div class="stat"><span class="mut small">Result</span><b>${r.proven ? "Proven cheapest" : "Best found"}</b></div></div>
+        <div class="stats"><div class="stat"><span class="mut small">Cost (sell value used${r.buyCoins ? " + buys" : ""})</span><b>${fmt(r.coins)}</b></div>${r.buyCoins ? `<div class="stat"><span class="mut small">Suggested buys: ${r.buys} card${r.buys === 1 ? "" : "s"}</span><b>${fmt(r.buyCoins)}</b></div>` : ""}<div class="stat"><span class="mut small">Squad rating</span><b>${r.check.rating}</b></div><div class="stat"><span class="mut small">Chemistry</span><b>${r.check.teamChem}</b></div><div class="stat"><span class="mut small">Result</span><b>${r.proven ? "Proven cheapest" : "Best found"}</b></div></div>
         ${!r.proven && r.floor != null ? `<div class="note">No squad can cost less than ${fmt(r.floor)} (cheapest with chemistry left out). This one costs ${fmt(r.coins)}.</div>` : ""}
         ${r.checked ? `<div class="note good">${r.checked} tradeable card${r.checked === 1 ? "" : "s"} checked on the market: each price is one at which at least 3 are listed.${r.proven ? " \u201cProven cheapest\u201d uses those prices, and FUTNEXT prices for cards it didn't pick." : ""}</div>` : ""}
         ${r.liveNote ? `<div class="note">${esc(r.liveNote)}</div>` : ""}
         ${r.estimated ? `<div class="note">${r.estimated} card prices are rough estimates (no FUTNEXT price).</div>` : ""}
         <table><tr><th>Slot</th><th>Player</th><th>OVR</th><th>Chem</th><th>Value</th><th></th></tr>${rows}</table>
-        <div class="row" style="margin-top:12px"><span class="mut small">Placing replaces the players in this squad${r.buys ? "; cards to buy go in as placeholders" : ""}. Nothing is submitted.</span><span class="sp"></span><button class="btn pri" data-a="fill" ${state.busy ? "disabled" : ""}>Place in squad</button></div>`;
+        <div class="row" style="margin-top:12px"><span class="mut small">Placing replaces the players in this squad${r.buys ? ". Cards to buy go in as placeholders: buy them yourself" : ""}. It never buys or submits; you press Submit.</span><span class="sp"></span><button class="btn pri" data-a="fill" ${state.busy ? "disabled" : ""}>Place in squad</button></div>`;
     } else if (r && !r.ok) res = `<div class="note">${esc(r.reason || "No squad found.")}</div>`;
     wrap.innerHTML = `<div class="card">
       <div class="row"><div><h2>${esc(ch.name || "SBC")}</h2><div class="mut small">Cheapest squad from your club${f.storage ? " and SBC storage" : ""}. Untradeable cards count as free; tradeable cards cost what you could sell them for.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
@@ -3824,7 +3825,7 @@ window.GallerySolver = (${solverSrc})(window);
         <label><input type="checkbox" data-f="excludeActive" ${f.excludeActive ? "checked" : ""}> Keep my active squad out</label>
         <label><input type="checkbox" data-f="storage" ${f.storage ? "checked" : ""}> Use SBC storage</label>
         <label><input type="checkbox" data-f="buyIfNeeded" ${f.buyIfNeeded ? "checked" : ""}> Suggest cards to buy if my club can't do it</label>
-        <label><input type="checkbox" data-f="buyAlways" ${f.buyAlways ? "checked" : ""}> Also buy when that's cheaper than using my cards</label>
+        <label><input type="checkbox" data-f="buyAlways" ${f.buyAlways ? "checked" : ""}> Also suggest cards to buy when that's cheaper than using my cards</label>
         <label><input type="checkbox" data-f="liveCheck" ${f.liveCheck ? "checked" : ""}> Check prices on the market (3+ listed)</label>
         <label>Search for <input type="number" data-f="seconds" value="${f.seconds}" min="3" max="60"> seconds</label>
         ${f.excluded.length ? `<label>${f.excluded.length} excluded card${f.excluded.length === 1 ? "" : "s"} <button class="x" data-a="unexclude">clear</button></label>` : ""}
@@ -3939,7 +3940,7 @@ window.GallerySolver = (${solverSrc})(window);
     try {
       state.check = await fillSquad(current, state.result.plan);
       const unmet = state.check.filter(c => c.met === false).length;
-      state.msg = unmet ? `Placed. EA reports ${unmet} requirement${unmet === 1 ? "" : "s"} not met; see the list.` : "Placed. Review it in the Web App and submit when you're happy.";
+      state.msg = unmet ? `Placed. EA reports ${unmet} requirement${unmet === 1 ? "" : "s"} not met; see the list.` : (state.result.buys ? `Placed. Buy the ${state.result.buys} suggested card${state.result.buys === 1 ? "" : "s"} yourself, then review and submit.` : "Placed. Review it in the Web App and submit when you're happy.");
     } catch (e) { state.msg = "Couldn't place the squad: " + (e.message || e); }
     state.busy = false; draw();
   }
