@@ -5,11 +5,11 @@ const root = path.join(__dirname, "..");
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const files = ["src/hook.js", "src/tags.js", "src/catalog.js", "src/solver.js", "src/history.js", "src/viewer.js", "src/app.js", "src/sbc-model.js", "src/sbc.js"];
 // GLPK (vendor/glpk, GPL-3) for the SBC solver, turned from a module into a plain script so it can go
-// in the bundle. Its glpk.wasm is fetched from GitHub the first time the SBC solver needs it.
+// in the bundle. src/sbc.js fetches its glpk.wasm from GitHub the first time it's needed.
 const GLPK_URL = "https://raw.githubusercontent.com/MMusa39/fc27-gallery-optimizer/main/vendor/glpk/glpk.js";
 let glpk = fs.readFileSync(path.join(root, "vendor/glpk/glpk.js"), "utf8").replace(/import\.meta\.url/g, "__gxGlpkUrl");
 if (!glpk.includes("export{t as default};")) throw new Error("vendor/glpk/glpk.js changed shape");
-glpk = glpk.replace("export{t as default};", "window.GalleryGLPK=t;");
+glpk = glpk.replace("export{t as default};", "window.GalleryGLPK=r;"); // r takes { wasmBinary } (the default export drops it)
 const glpkPart = `// ---- vendor/glpk/glpk.js (GLPK via glpk.js 5.0.0, GPL-3: see vendor/glpk/LICENSE) ----
 (function () { var __gxGlpkUrl = window.__gxGlpkUrl || ${JSON.stringify(GLPK_URL)};
 ${glpk}

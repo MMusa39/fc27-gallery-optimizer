@@ -652,7 +652,7 @@ with sync_playwright() as p:
             rows = sb.locator("table tr").count() - 1
             msg = sb.locator(".row .mut.small").first.inner_text()
             stats = sb.locator(".stats").inner_text()
-            assert rows == 11 and "no optimiser" not in msg, (rows, msg)
+            assert rows == 11 and "no optimiser" not in msg and xp.evaluate("window.__gxGlpkOk === true"), (rows, msg)
             xp.screenshot(path=str(ROOT / "test" / "shot_sbc.png"))
             sb.locator("button[data-a=fill]").click()
             sb.locator("text=Placed").wait_for(timeout=20000)

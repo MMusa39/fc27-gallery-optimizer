@@ -14,10 +14,14 @@
 
   // ---------- GLPK, in this page ----------
   // Bundled with the rest (see tools/build-bookmarklet.js); its glpk.wasm downloads from GitHub on first use.
+  const WASM_URL = "https://raw.githubusercontent.com/MMusa39/fc27-gallery-optimizer/main/vendor/glpk/glpk.wasm";
   let glpkP = null;
   async function engine() {
     if (!window.GalleryGLPK) return null;
-    if (!glpkP) glpkP = window.GalleryGLPK().catch(e => { glpkP = null; console.warn("[gx] GLPK didn't load", e); return null; });
+    if (!glpkP) glpkP = fetch(window.__gxGlpkWasm || WASM_URL).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); })
+      .then(b => window.GalleryGLPK({ wasmBinary: new Uint8Array(b) }))
+      .then(g => { window.__gxGlpkOk = true; return g; })
+      .catch(e => { glpkP = null; console.warn("[gx] GLPK didn't load", e); return null; });
     const g = await glpkP;
     return g ? { solve: async (lp, options) => g.solve(lp, options) } : null;
   }
@@ -285,9 +289,8 @@
       const c = byIndex.get(i);
       if (!c) return i < slots.length && slots[i].brick ? null : null;
       const e = new UTItemEntity(); // eslint-disable-line no-undef
-      if (c.buy) { e.id = c.definitionId; e.definitionId = c.definitionId; e.concept = true; } // a placeholder to buy
-      else { e.id = c.item.id; e.definitionId = c.item.definitionId; e.concept = false; }
-      e.stackCount = 1;
+      if (c.buy) { e.id = c.definitionId; e.definitionId = c.definitionId; e.concept = true; e.stackCount = 1; return e; } // a placeholder to buy
+      Object.assign(e, c.item); e.concept = false; // your own card, as the Web App's own items are copied
       return e;
     });
     sq.removeAllItems();
@@ -295,7 +298,7 @@
     await A().observe(svc().SBC.saveChallenge(ch));
     let loaded = null;
     try { const r = await A().observe(svc().SBC.sbcDAO.loadChallenge(ch.id, ch.isInProgress ? ch.isInProgress() : true)); loaded = r && r.data && r.data.squad; } catch (_) {}
-    if (loaded && loaded.getPlayers) sq.setPlayers(loaded.getPlayers().map(p => p.item), true);
+    if (loaded && loaded.getPlayers) sq.setPlayers(loaded.getPlayers().map(p => (p && (p.getItem ? p.getItem() : p.item)) || null), true);
     try { ch.onDataChange && ch.onDataChange.notify({ squad: sq }); } catch (_) {}
     // EA's own check of each requirement
     return (ch.eligibilityRequirements || []).map(r => { let met = null; try { met = ch.isRequirementMet ? !!ch.isRequirementMet(r) : null; } catch (_) {} return { label: reqLabel(r), met }; });
