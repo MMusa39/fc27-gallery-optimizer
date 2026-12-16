@@ -3587,7 +3587,9 @@ window.GallerySolver = (${solverSrc})(window);
   // ---------- the squad's slots ----------
   function posId(p) {
     if (p == null) return null;
-    if (typeof p === "object") return posId(p.id ?? p.typeId ?? p.positionId ?? p.generalPosition);
+    // EA's slot positions look like { id: 4 "RCB", typeId: 5 "CB" }; players are listed by the general
+    // position (typeId), so that's the one to match.
+    if (typeof p === "object") return posId(p.typeId ?? p.generalPosition ?? p.id ?? p.positionId);
     const n = Number(p);
     return Number.isFinite(n) ? n : null;
   }
@@ -3912,7 +3914,7 @@ window.GallerySolver = (${solverSrc})(window);
       <h3>Filters</h3>
       <div class="f">
         <label>Rating <input type="number" data-f="minRating" value="${f.minRating}" min="40" max="99"> to <input type="number" data-f="maxRating" value="${f.maxRating}" min="40" max="99"></label>
-        <label><input type="checkbox" data-f="untradeableOnly" ${f.untradeableOnly ? "checked" : ""}> Untradeable only</label>
+        <label><input type="checkbox" data-f="untradeableOnly" ${f.untradeableOnly ? "checked" : ""}> Only my untradeables (buys still suggested)</label>
         <label><input type="checkbox" data-q="1" ${q(1)}> Bronze <input type="checkbox" data-q="2" ${q(2)}> Silver <input type="checkbox" data-q="3" ${q(3)}> Gold</label>
         <label><input type="checkbox" data-f="specials" ${f.specials ? "checked" : ""}> Allow special cards</label>
         <label><input type="checkbox" data-f="excludeActive" ${f.excludeActive ? "checked" : ""}> Keep my active squad out</label>
@@ -3965,7 +3967,7 @@ window.GallerySolver = (${solverSrc})(window);
     const cards = applyFilters(await gatherCards(f, say), f).filter(eligible);
     const priced = await priceCards(cards, say);
     const run = pool => { const pick = M.cover(pool, need); return pick ? { ok: true, cards: pick } : { ok: false, reason: "Your cards don't have enough points between them" }; };
-    const canBuy = !f.untradeableOnly;
+    const canBuy = true; // "Untradeable only" is about your own cards; suggestions to buy are still allowed
     let pool = cards, r = f.buyAlways && canBuy ? { ok: false } : run(pool), marketNote = "";
     if (!r.ok && canBuy && (f.buyIfNeeded || f.buyAlways)) {
       say(f.buyAlways ? "Looking at market prices\u2026" : "Your cards don't reach the target. Looking for cards to buy\u2026");
@@ -4033,7 +4035,7 @@ window.GallerySolver = (${solverSrc})(window);
     const unit = r => (fodder[r] ? fodder[r].coins : roughValue(r)); // what one card of this rating is worth
     const costK = (r, k) => {
       const o = own[r] || [], owned = Math.min(k, o.length);
-      const canBuy = fodder[r] && !f.untradeableOnly;
+      const canBuy = !!fodder[r];
       if (k > o.length && !canBuy) return null;
       const buy = (k - owned) * (canBuy ? fodder[r].coins : 0);
       // Value ranks the mixes; a hair extra per card bought prefers your own cards when values tie.
@@ -4174,7 +4176,7 @@ window.GallerySolver = (${solverSrc})(window);
         timeMs: f.seconds * 1000,
         onProgress: p => { state.msg = `Searching… best so far ${fmt(p.cost)}`; const el = root.querySelector(".row .mut.small"); if (el) el.textContent = state.msg; },
       });
-      const canBuy = !f.untradeableOnly;
+      const canBuy = true; // "Untradeable only" is about your own cards; suggestions to buy are still allowed
       let pool = cards;
       let r = f.buyAlways && canBuy ? { ok: false } : await run(pool);
       let marketNote = "";

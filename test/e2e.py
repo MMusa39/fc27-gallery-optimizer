@@ -169,7 +169,9 @@ SBC_MOCK = """() => {
     const items = (window.__listings[d] || []).filter(p => p <= c.maxBuy).map(p => ({ definitionId: d, _auction: { buyNowPrice: p } }));
     return obs({ success: true, status: 200, data: { items } }); };
   S.Squad = { getActiveSquadId: () => 1, requestSquadById: () => obs({ success: true, data: { squad: { getPlayers: () => [] } } }) };
-  function Squad(pos) { this.slots = pos.map(p => ({ item: { isValid: () => false }, isBrick: () => false, getPosition: () => p })); }
+  // Slots as EA describes them: a specific id (e.g. 4 = RCB) and the general position typeId (5 = CB) players carry.
+  function Squad(pos) { this.slots = pos.map((p, i) => ({ item: { isValid: () => false }, isBrick: () => false, getPosition: () => null,
+    position: { id: 100 + i, name: 'S' + i, typeId: p, typeName: 'T' + p } })); }
   Squad.prototype.getFieldPlayers = function () { return this.slots; };
   Squad.prototype.getPlayers = function () { return this.slots; };
   Squad.prototype.removeAllItems = function () { this.slots.forEach(s => { s.item = { isValid: () => false }; }); };
