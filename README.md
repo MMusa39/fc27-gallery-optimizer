@@ -83,6 +83,7 @@ Open an SBC in the Web App and click the blue **SBC SOLVER** button. It adapts t
 
 - **Squad SBCs** (a formation): it fills only the open slots (blocked slots are skipped), or as many players as the SBC asks for.
 - **Work Area SBCs** (FC 27's points SBCs, e.g. upgrades): any number of cards that meet the rules (such as OVR 45+), whose points must add up to a target. It picks the cheapest cards that reach the points still needed (proven cheapest), and **Select in Work Area** ticks them for you, up to the 30 cards one submission takes. If more are needed, submit, then press Solve again.
+  - **Rating combinations** lists the mixes of ratings that reach the target (e.g. 87, or 86 + 84, or 2×85 + 84), cheapest first. Every common card of a rating is worth the same points. Each mix is costed with your own cards of that rating first (untradeables free), then the cheapest card of that rating on the market (FUTNEXT, checked for 3+ listings when you pick it). Pick one with **Use** and it fills in the cards.
 
 - **Cost:** untradeable cards are free; tradeable cards cost what you could sell them for (FUTNEXT prices, so install FUTNEXT for real numbers; without it, prices are rough estimates by rating). Among free cards it uses lower-rated ones first.
 - **Filters:** rating range, untradeable only, bronze / silver / gold, special cards allowed, keep your active squad out, use SBC storage, and cards you exclude from a solution.

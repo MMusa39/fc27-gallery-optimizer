@@ -409,11 +409,19 @@
     const q = n => f.quality.includes(n) ? "checked" : "";
     const r = state.result;
     let res = "";
-    if (r && r.ok && r.kind === "work") {
+    if (state.combos && !r) {
+      const C = state.combos;
+      const rows = C.list.map((x, i) => `<tr><td><b>${esc(comboText(x.combo))}</b></td><td>${fmt(x.pts)}</td><td>${x.n}</td><td>${x.owned}${x.owned < x.n ? ` <span class="mut">(buy ${x.n - x.owned})</span>` : ""}</td><td>${x.coins ? fmt(x.coins) : '<span class="tag free">free</span>'}</td><td><button class="btn" data-combo="${i}">Use</button></td></tr>`).join("");
+      res = `<h3>Rating combinations</h3>
+        <div class="mut small">Ways to reach ${fmt(C.need)} points, cheapest first. Points are what a common card of that rating is worth (special versions are worth more). Cost uses your own cards of that rating first (untradeables free, others at sell value), then the cheapest card of that rating on the market${C.futnext ? " (FUTNEXT prices)" : ""}.</div>
+        ${C.futnext ? "" : `<div class="note">No market prices (FUTNEXT isn't available or "Untradeable only" is on), so only mixes you can make from your own cards are listed.</div>`}
+        ${C.list.length ? `<table><tr><th>Ratings</th><th>Points</th><th>Cards</th><th>You own</th><th>Cost</th><th></th></tr>${rows}</table>` : `<div class="note">No mix of ratings in your range reaches the target.</div>`}`;
+    } else if (r && r.ok && r.kind === "work") {
       const owned = r.cards.filter(c => !c.buy).length, batches = Math.ceil(owned / r.limit);
       const rows = r.cards.map((c, i) => `<tr><td>${c.buy ? "" : Math.floor(r.cards.slice(0, i).filter(x => !x.buy).length / r.limit) + 1}</td><td>${esc(c.name)}${c.storage ? ' <span class="tag">storage</span>' : ""}</td><td>${c.rating}</td><td>${fmt(c.score)}</td><td>${priceCell(c)}</td><td><button class="x" data-x="${esc(c.id)}" title="Don't use this card">exclude</button></td></tr>`).join("");
       res = `<h3>Solution</h3>
-        <div class="stats"><div class="stat"><span class="mut small">Cost (sell value used${r.buyCoins ? " + buys" : ""})</span><b>${fmt(r.coins)}</b></div>${r.buyCoins ? `<div class="stat"><span class="mut small">Suggested buys: ${r.buys} card${r.buys === 1 ? "" : "s"}</span><b>${fmt(r.buyCoins)}</b></div>` : ""}<div class="stat"><span class="mut small">Points</span><b>${fmt(r.points)} / ${fmt(r.need)}</b></div><div class="stat"><span class="mut small">Cards</span><b>${r.cards.length}${batches > 1 ? ` (${batches} submissions)` : ""}</b></div><div class="stat"><span class="mut small">Result</span><b>Proven cheapest</b></div></div>
+        <div class="stats"><div class="stat"><span class="mut small">Cost (sell value used${r.buyCoins ? " + buys" : ""})</span><b>${fmt(r.coins)}</b></div>${r.buyCoins ? `<div class="stat"><span class="mut small">Suggested buys: ${r.buys} card${r.buys === 1 ? "" : "s"}</span><b>${fmt(r.buyCoins)}</b></div>` : ""}<div class="stat"><span class="mut small">Points</span><b>${fmt(r.points)} / ${fmt(r.need)}</b></div><div class="stat"><span class="mut small">Cards</span><b>${r.cards.length}${batches > 1 ? ` (${batches} submissions)` : ""}</b></div><div class="stat"><span class="mut small">${r.combo ? "Your mix" : "Result"}</span><b>${r.combo ? esc(r.combo) : "Proven cheapest"}</b></div></div>
+        ${r.combo && state.combos ? `<div class="row" style="margin-top:8px"><button class="btn" data-a="backcombos">\u2190 Other combinations</button></div>` : ""}
         ${batches > 1 ? `<div class="note">The Work Area takes ${r.limit} cards per submission, so this takes ${batches}. "Select" picks the first ${r.limit}; after you submit them, press Solve again.</div>` : ""}
         ${r.unmodelled ? `<div class="note">Some requirements aren't modelled (yellow); check them yourself.</div>` : ""}
         ${r.checked ? `<div class="note good">${r.checked} tradeable card${r.checked === 1 ? "" : "s"} checked on the market: each price is one at which at least 3 are listed.</div>` : ""}
@@ -451,7 +459,7 @@
         ${wi ? "" : `<label>Search for <input type="number" data-f="seconds" value="${f.seconds}" min="3" max="60"> seconds</label>`}
         ${f.excluded.length ? `<label>${f.excluded.length} excluded card${f.excluded.length === 1 ? "" : "s"} <button class="x" data-a="unexclude">clear</button></label>` : ""}
       </div>
-      <div class="row" style="margin-top:14px"><span class="mut small">${esc(state.msg)}</span><span class="sp"></span><button class="btn pri" data-a="solve" ${state.busy ? "disabled" : ""}>${state.busy ? "Solving…" : "Solve"}</button></div>
+      <div class="row" style="margin-top:14px"><span class="mut small">${esc(state.msg)}</span><span class="sp"></span>${wi ? `<button class="btn" data-a="combos" ${state.busy ? "disabled" : ""}>Rating combinations</button>` : ""}<button class="btn pri" data-a="solve" ${state.busy ? "disabled" : ""}>${state.busy ? "Solving…" : "Solve"}</button></div>
       ${res}
     </div>`;
   }
@@ -462,13 +470,16 @@
     saveF(f);
   }
   function onClick(e) {
-    const t = e.target.closest("[data-a],[data-x]");
+    const t = e.target.closest("[data-a],[data-x],[data-combo]");
     if (!t) { if (e.target.classList.contains("wrap")) closePanel(); return; }
+    if (t.dataset.combo != null) { comboNow(Number(t.dataset.combo)); return; }
     if (t.dataset.x) { const f = loadF(); f.excluded = [...new Set([...f.excluded, t.dataset.x])]; saveF(f); solveNow(); return; }
     const a = t.dataset.a;
     if (a === "close") closePanel();
     else if (a === "unexclude") { const f = loadF(); f.excluded = []; saveF(f); draw(); }
     else if (a === "solve") solveNow();
+    else if (a === "combos") combosNow();
+    else if (a === "backcombos") { state.result = null; state.msg = ""; draw(); }
     else if (a === "fill") placeNow();
   }
   const say = m => { state.msg = m; draw(); };
@@ -503,17 +514,121 @@
       r.reason = (r.reason || "No selection found") + (marketNote ? ". " + marketNote : "") + (skipped.length || other.length ? ". Some requirements aren't modelled; see the list." : "");
       state.result = Object.assign(r, { kind: "work" }); state.msg = ""; return;
     }
-    // Most points first, so the first submission makes the most progress.
-    const list = r.cards.slice().sort((a, b) => (a.buy - b.buy) || b.score - a.score);
-    const buys = list.filter(c => c.buy);
-    state.result = { ok: true, kind: "work", cards: list, need, limit, proven: true,
-      coins: list.reduce((t, c) => t + c.coins, 0), points: list.reduce((t, c) => t + c.score, 0),
-      buys: buys.length, buyCoins: buys.reduce((t, c) => t + c.coins, 0), liveNote: lc.liveNote,
-      checked: list.filter(c => c.live).length, estimated: list.filter(c => c.estimated && !c.live).length,
-      unmodelled: skipped.length + other.length };
+    state.result = workResult(r.cards, need, limit, lc.liveNote, skipped.length + other.length, true);
     state.msg = `Done. ${cards.length} eligible cards checked.`;
     if (priced.source !== "futnext" && cards.some(c => c.tradeable)) state.msg += " Prices are rough estimates: install FUTNEXT for real prices.";
   }
+  function workResult(cards, need, limit, liveNote, unmodelled, proven, combo) {
+    // Most points first, so the first submission makes the most progress.
+    const list = cards.slice().sort((a, b) => (a.buy - b.buy) || b.score - a.score);
+    const buys = list.filter(c => c.buy);
+    return { ok: true, kind: "work", cards: list, need, limit, proven, combo,
+      coins: list.reduce((t, c) => t + c.coins, 0), points: list.reduce((t, c) => t + c.score, 0),
+      buys: buys.length, buyCoins: buys.reduce((t, c) => t + c.coins, 0), liveNote,
+      checked: list.filter(c => c.live).length, estimated: list.filter(c => c.estimated && !c.live).length, unmodelled };
+  }
+
+  // Rating combinations: every common card of a rating is worth the same points (84 = 830, 85 = 2,100,
+  // 86 = 4,100 ...), so a Work Area target can be met by mixes of ratings. Each mix is costed with your own
+  // cards of that rating first (cheapest first), then the cheapest card of that rating on the market.
+  async function ratingCombos(f) {
+    const api = A(), { ch, need, limit } = workInfo();
+    const { reqs } = parseReqs(ch, 0);
+    const each = reqs.filter(q => q.type === "count" && q.op === "<=" && q.value === 0);
+    const eligible = c => each.every(q => !q.match(c));
+    if (!api.marketCards) throw new Error("Rating combinations need the full extension.");
+    const market = (await api.marketCards()).filter(c => c.score > 0 && c.rareflag <= 1);
+    if (!market.length) throw new Error("Open the Gallery and press Sync once, so the optimizer knows every card's points.");
+    // Base points of each rating: what its common cards are worth.
+    const tally = {};
+    for (const c of market) { const t = (tally[c.rating] = tally[c.rating] || {}); t[c.score] = (t[c.score] || 0) + 1; }
+    const base = {};
+    for (const r in tally) base[r] = Number(Object.entries(tally[r]).sort((a, b) => b[1] - a[1])[0][0]);
+    const ratings = Object.keys(base).map(Number)
+      .filter(r => r >= f.minRating && r <= f.maxRating && base[r] * limit >= need && eligible({ rating: r, rareflag: 1, tier: r >= 75 ? 3 : r >= 65 ? 2 : 1 }))
+      .sort((a, b) => b - a);
+    if (!ratings.length) throw new Error("No rating in your filter range can reach the target.");
+    // Your cards, by rating.
+    const mine = applyFilters(await gatherCards(f, say), f).filter(c => c.score > 0 && eligible(c));
+    await priceCards(mine, say);
+    const own = {};
+    for (const c of mine) (own[c.rating] = own[c.rating] || []).push(c);
+    for (const r in own) own[r].sort((a, b) => a.cost - b.cost);
+    // Cheapest common card of each rating on the market (FUTNEXT prices).
+    const fodder = {};
+    if (!f.untradeableOnly && await api.futnextHere()) {
+      const ownedDefs = new Set(mine.map(c => String(c.definitionId)));
+      const ask = [];
+      for (const r of ratings) ask.push(...market.filter(c => c.rating === r && !ownedDefs.has(String(c.id))).slice(0, 60));
+      const pr = await api.getPrices(ask.map(c => String(c.id)), (d, n) => say(`Getting fodder prices from FUTNEXT: ${d} of ${n}\u2026`));
+      for (const c of ask) {
+        const p = pr.prices[c.id];
+        if (p > 0 && (!fodder[c.rating] || p < fodder[c.rating].coins)) fodder[c.rating] = { card: c, coins: p };
+      }
+    }
+    const costK = (r, k) => {
+      const o = own[r] || [];
+      if (k > o.length && !fodder[r]) return null;
+      let cost = 0, coins = 0, buy = 0;
+      for (let j = 0; j < k; j++) {
+        if (j < o.length) { cost += o[j].cost; coins += o[j].coins; }
+        else { cost += fodder[r].coins; coins += fodder[r].coins; buy += fodder[r].coins; }
+      }
+      return { cost, coins, buy, owned: Math.min(k, o.length) };
+    };
+    const MAXN = 15, top = [];
+    const dfs = (i, pts, n, acc, combo) => {
+      if (pts >= need) {
+        top.push({ combo: combo.slice(), pts, n, cost: acc.cost, coins: acc.coins, buy: acc.buy, owned: acc.owned });
+        top.sort((a, b) => a.cost - b.cost || a.n - b.n);
+        if (top.length > MAXN) top.pop();
+        return;
+      }
+      if (i >= ratings.length || n >= limit) return;
+      if (top.length >= MAXN && acc.cost >= top[MAXN - 1].cost) return;
+      const r = ratings[i], p = base[r];
+      for (let k = Math.min(limit - n, Math.ceil((need - pts) / p)); k >= 0; k--) {
+        const c = k ? costK(r, k) : { cost: 0, coins: 0, buy: 0, owned: 0 };
+        if (!c) continue;
+        if (k) combo.push([r, k]);
+        dfs(i + 1, pts + k * p, n + k, { cost: acc.cost + c.cost, coins: acc.coins + c.coins, buy: acc.buy + c.buy, owned: acc.owned + c.owned }, combo);
+        if (k) combo.pop();
+      }
+    };
+    dfs(0, 0, 0, { cost: 0, coins: 0, buy: 0, owned: 0 }, []);
+    return { list: top, own, fodder, base, need, limit, futnext: Object.keys(fodder).length > 0 };
+  }
+  const comboText = combo => combo.map(([r, k]) => (k > 1 ? `${k}\u00d7` : "") + r).join(" + ");
+  // Turns a chosen mix into cards: yours first, then the cheapest card of that rating to buy (checked live).
+  async function useCombo(i, f) {
+    const C = state.combos, x = C.list[i];
+    const cards = [];
+    for (const [r, k] of x.combo) {
+      const o = (C.own[r] || []).slice(0, k);
+      cards.push(...o);
+      for (let j = o.length; j < k; j++) {
+        const m = C.fodder[r].card, api = A();
+        cards.push({ id: "m" + m.id + "#" + j, buy: true, item: null, definitionId: Number(m.defId || m.id), name: api.playerName ? api.playerName(m) : m.name,
+          rating: m.rating, rareflag: m.rareflag, score: m.score, tradeable: true, coins: C.fodder[r].coins, cost: C.fodder[r].coins });
+      }
+    }
+    let liveNote = "";
+    if (f.liveCheck) {
+      try {
+        const seen = {};
+        for (const c of cards.filter(c => c.buy)) {
+          if (!seen[c.definitionId]) { say(`Checking the market: ${c.name}\u2026`); seen[c.definitionId] = await livePrice(c.definitionId, c.coins); }
+          const lp = seen[c.definitionId];
+          c.live = true; c.ref = c.coins;
+          if (lp.price == null) { c.thin = lp.cap; liveNote = `Fewer than 3 of ${c.name} are listed up to ${fmt(lp.cap)}; the price shown may not hold.`; }
+          else c.coins = lp.price;
+        }
+      } catch (e) { if (!e.market) throw e; liveNote = e.message + ", so some prices weren't checked."; }
+    }
+    const res = workResult(cards, C.need, C.limit, liveNote, 0, false, comboText(x.combo));
+    return res;
+  }
+
   // Selects the first submission's cards in the Work Area (as tapping them would). Never submits.
   function fillWork(list, limit) {
     const { vm } = workInfo();
@@ -620,6 +735,22 @@
     }
     state.busy = false;
     draw();
+  }
+  async function combosNow() {
+    if (state.busy || !work) return;
+    state.busy = true; state.result = null; state.combos = null; draw();
+    try {
+      state.combos = await ratingCombos(loadF());
+      state.msg = `${state.combos.list.length} combinations.`;
+    } catch (e) { state.result = { ok: false, kind: "work", reason: e.message || String(e) }; state.msg = ""; }
+    state.busy = false; draw();
+  }
+  async function comboNow(i) {
+    if (state.busy || !state.combos) return;
+    state.busy = true; draw();
+    try { state.result = await useCombo(i, loadF()); state.msg = "Here are the cards for that mix."; }
+    catch (e) { state.result = { ok: false, kind: "work", reason: e.message || String(e) }; }
+    state.busy = false; draw();
   }
   async function placeNow() {
     if (!state.result || !state.result.ok || !current) return;

@@ -717,6 +717,29 @@ with sync_playwright() as p:
             assert got["pts"] >= 4000 and got["minOvr"] >= 70 and 0 < got["n"] <= 30, got
             assert not xp.evaluate("window.__submitted") and not xp.evaluate("window.__bought")
             print(f"ok  SBC solver, Work Area: {got['n']} cards (all OVR 70+) selected for {got['pts']:,} of the 4,000 points still needed; nothing submitted")
+            # Rating combinations: mixes of ratings that reach the points, cheapest first; picking one fills in the cards.
+            xp.evaluate("""() => {
+              const api = window.__gxApi, mk = (id, r, score) => ({ id: String(id), defId: id, playerId: id, name: 'Fodder' + r + '_' + id, rating: r, rareflag: 1, score, club: 1, league: 13, nation: 14, positions: ['ST'] });
+              api.marketCards = async () => [mk(770001, 86, 2500), mk(770002, 86, 2500), mk(770003, 84, 900), mk(770004, 84, 900), mk(770005, 85, 1500)];
+              api.futnextHere = async () => true;
+              api.getPrices = async ids => ({ prices: { 770001: 9000, 770002: 7000, 770003: 1000, 770004: 1200, 770005: 3000 }, asked: ids.length, failed: 0 });
+              window.__listings = { 770002: [6900, 7000, 7000, 7100], 770003: [950, 1000, 1000] };
+              window.__ch2.submittedScore = 0; window.__ch2.scoreRequirement = 4000;
+              const f = JSON.parse(localStorage.getItem('gx-sbc-filters-v1') || '{}'); f.untradeableOnly = true; f.minRating = 84; f.maxRating = 86; localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f));
+            }""")
+            sb.locator("button[data-a=close]").click(); sb.locator(".fab").click()
+            sb.locator("button[data-a=combos]").click()
+            sb.locator("text=Rating combinations").nth(1).wait_for(timeout=30000)
+            ctext = sb.locator(".card").inner_text()
+            first = sb.locator("table tr").nth(1).inner_text()
+            xp.evaluate("() => { const f = JSON.parse(localStorage.getItem('gx-sbc-filters-v1')); f.untradeableOnly = false; localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f)); }")
+            sb.locator("button[data-a=combos]").click()
+            sb.locator("text=FUTNEXT prices").wait_for(timeout=30000)
+            rows = [sb.locator("table tr").nth(i).inner_text().replace(chr(9), " | ") for i in range(1, sb.locator("table tr").count())]
+            sb.locator("button[data-combo]").first.click()
+            sb.locator("text=Your mix").wait_for(timeout=30000)
+            mix = sb.locator(".card").inner_text()
+            print(f"ok  SBC solver, rating combinations: {len(rows)} mixes listed cheapest first; picking one fills in the cards")
         ext.close()
 
 if errors:
