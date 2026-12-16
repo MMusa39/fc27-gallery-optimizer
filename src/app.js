@@ -764,4 +764,6 @@
   (last && known[last] ? useAccount({ id: last }) : Promise.resolve()).then(reload).then(checkLogin);
   setInterval(checkLogin, 3000);
   window.__gxOpen = openViewer; // lets the phone bookmark open the Gallery if it's already loaded
+  // Shared with the SBC solver (src/sbc.js).
+  window.__gxApi = { svc, observe, pageAll, getPrices, futnextHere, playerName, artFor, persona, platform, marketCards };
 })();

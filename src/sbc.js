@@ -1,0 +1,428 @@
+// SBC solver: on an SBC challenge's squad page, finds the cheapest squad from your club and SBC
+// storage that meets the challenge's requirements (with your filters), and can place it in the
+// squad. It never submits. GLPK runs in the extension's background worker (src/background.js);
+// without it (the phone bookmark) the search still runs, without proofs.
+(function () {
+  "use strict";
+  if (window.__gxSbcLoaded) return;
+  window.__gxSbcLoaded = true;
+  const M = window.GallerySBC;
+  const A = () => window.__gxApi || {};
+  const svc = () => (typeof services !== "undefined" ? services : window.services); // eslint-disable-line no-undef
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const fmt = n => Math.round(n).toLocaleString("en-US");
+
+  // ---------- GLPK through the extension ----------
+  let reqId = 0;
+  function relay(msg, ms) {
+    return new Promise((res, rej) => {
+      const id = "gx" + Date.now().toString(36) + (++reqId);
+      const timer = setTimeout(() => { window.removeEventListener("message", on); rej(new Error("no answer")); }, ms);
+      function on(e) {
+        const d = e.data;
+        if (e.source !== window || !d || d.gxGlpk !== "res" || d.id !== id) return;
+        clearTimeout(timer); window.removeEventListener("message", on); res(d);
+      }
+      window.addEventListener("message", on);
+      window.postMessage(Object.assign({ gxGlpk: "req", id }, msg), "*");
+    });
+  }
+  let glpkHere = null;
+  async function engine() {
+    if (glpkHere === null) glpkHere = await relay({ op: "ping" }, 1500).then(r => !!r.ok, () => false);
+    if (!glpkHere) return null;
+    return { solve: (lp, options) => relay({ op: "solve", lp, options }, 180000).then(r => { if (!r.ok) throw new Error(r.error || "GLPK failed"); return { result: r.result }; }) };
+  }
+
+  // ---------- the open challenge ----------
+  let current = null;
+  function hookPanel() {
+    const V = window.UTSBCSquadDetailPanelView;
+    if (!V || !V.prototype || V.prototype.__gxSbc) return !!(V && V.prototype && V.prototype.__gxSbc);
+    const render = V.prototype.render, destroy = V.prototype.destroyGeneratedElements;
+    V.prototype.render = function (ch) { try { if (ch && ch.eligibilityRequirements) { current = ch; showFab(true); } } catch (_) {} return render.apply(this, arguments); };
+    if (destroy) V.prototype.destroyGeneratedElements = function () { try { current = null; showFab(false); closePanel(); } catch (_) {} return destroy.apply(this, arguments); };
+    V.prototype.__gxSbc = true;
+    return true;
+  }
+  const hookTimer = setInterval(() => { if (hookPanel()) clearInterval(hookTimer); }, 1000);
+
+  // ---------- requirements ----------
+  // EA keys (SBCEligibilityKey) and scopes: 0 at least, 1 at most, 2 exactly.
+  const OP = { 0: ">=", 1: "<=", 2: "=" };
+  const FIELD = { 4: "nation", 5: "league", 6: "club", 7: "nation", 8: "league", 9: "club", 10: "nation", 11: "league", 12: "club" };
+  const tierOf = c => c.tier || (c.rating >= 75 ? 3 : c.rating >= 65 ? 2 : 1);
+  function reqLabel(r) { try { return r.buildString ? r.buildString() : ""; } catch (_) { return ""; } }
+  function parseReqs(ch, N) {
+    const out = [], skipped = [];
+    (ch.eligibilityRequirements || []).forEach((r, idx) => {
+      const coll = (r.kvPairs && (r.kvPairs._collection || r.kvPairs)) || {};
+      const entries = Object.entries(coll).map(([k, v]) => [Number(k), (Array.isArray(v) ? v : [v]).map(Number)]);
+      const op = OP[r.scope] || ">=";
+      const all = r.count == null || r.count < 0; // applies to every player
+      const label = reqLabel(r);
+      const add = q => out.push(Object.assign(q, { idx, label, raw: r }));
+      // "every player matches" -> no player may fail; otherwise count the matching players
+      const countOf = (match, sensitive) => all
+        ? add({ type: "count", op: "<=", value: 0, match: c => !match(c), ratingSensitive: sensitive })
+        : add({ type: "count", op, value: r.count, match, ratingSensitive: sensitive });
+      if (!entries.length) return;
+      if (entries.length > 1) { // several kinds in one rule: "players from X or Y"
+        const ms = entries.map(([k, v]) => FIELD[k] ? (c => v.includes(c[FIELD[k]])) : k === 18 ? (c => v.includes(c.rareflag)) : null);
+        if (ms.some(m => !m)) return skipped.push({ idx, label });
+        return countOf(c => ms.some(m => m(c)));
+      }
+      const [key, v] = entries[0];
+      switch (key) {
+        case 19: add({ type: "teamRating", op, value: v[0] }); break;
+        case 35: add({ type: "chem", op, value: v[0] }); break;
+        case 36: add({ type: "playerChem", op: ">=", value: v[0] }); break;
+        case 10: case 11: case 12: { const f = FIELD[key]; countOf(c => v.includes(c[f])); break; }
+        case 21: case 18: countOf(c => v.includes(c.rareflag)); break;
+        case 25: countOf(c => (c.groups || []).some(g => v.includes(Number(g)))); break;
+        case 15: countOf(c => M.isIcon(c)); break;
+        case 30: countOf(c => c.firstOwner); break;
+        case 3: { // player quality: bronze 1, silver 2, gold 3
+          const q = v[0];
+          const ok = op === ">=" ? (c => tierOf(c) >= q) : op === "<=" ? (c => tierOf(c) <= q) : (c => tierOf(c) === q);
+          add({ type: "count", op: "<=", value: 0, match: c => !ok(c), ratingSensitive: true });
+          break;
+        }
+        case 17: countOf(c => v.includes(tierOf(c)), true); break;
+        case 26: countOf(c => c.rating >= v[0], true); break;
+        case 27: countOf(c => c.rating === v[0], true); break;
+        case 28: countOf(c => c.rating <= v[0], true); break;
+        case 4: case 5: case 6: add({ type: "same", field: FIELD[key], op, value: v[0] }); break;
+        case 7: case 8: case 9: add({ type: "distinct", field: FIELD[key], op, value: v[0] }); break;
+        case 2: if (v[0] < N) skipped.push({ idx, label: label || `Number of players: ${v[0]}` }); break;
+        default: skipped.push({ idx, label: label || `requirement type ${key}` });
+      }
+    });
+    return { reqs: out, skipped };
+  }
+
+  // ---------- the squad's slots ----------
+  function posId(p) {
+    if (p == null) return null;
+    if (typeof p === "object") return posId(p.id ?? p.typeId ?? p.positionId ?? p.generalPosition);
+    const n = Number(p);
+    return Number.isFinite(n) ? n : null;
+  }
+  function readSlots(ch) {
+    const sq = ch.squad;
+    if (!sq) throw new Error("This challenge has no squad loaded yet. Open it once, then try again.");
+    const field = sq.getFieldPlayers ? sq.getFieldPlayers() : (sq.getPlayers ? sq.getPlayers().slice(0, 11) : []);
+    let form = null;
+    try { form = (sq.getFormation && sq.getFormation()) || sq.formation || sq._formation || null; } catch (_) {}
+    const gen = form && (form.generalPositions || form.positions || form._generalPositions);
+    return field.map((slot, i) => {
+      let p = null;
+      try { p = slot.getPosition ? slot.getPosition() : null; } catch (_) {}
+      p = posId(p ?? slot.position ?? slot.positionId ?? slot.generalPosition ?? (gen ? gen[i] : null));
+      let brick = false; try { brick = !!(slot.isBrick && slot.isBrick()); } catch (_) {}
+      let item = null; try { item = slot.item && slot.item.isValid && slot.item.isValid() ? slot.item : null; } catch (_) {}
+      return { index: i, pos: p, brick, item };
+    });
+  }
+  const posName = id => { try { return UTLocalizationUtil.positionIdToName(id, svc().Localization); } catch (_) { return String(id); } }; // eslint-disable-line no-undef
+
+  // ---------- your cards ----------
+  function toCard(it) {
+    let tier = 0; try { tier = it.getTier ? it.getTier() : 0; } catch (_) {}
+    let tradeable = true; try { tradeable = it.isTradeable ? it.isTradeable() : !it.untradeable; } catch (_) {}
+    let loan = false; try { loan = !!(it.isLimitedUse && it.isLimitedUse()); } catch (_) {}
+    let academy = false; try { academy = !!(it.isEnrolledInAcademy && it.isEnrolledInAcademy()); } catch (_) {}
+    const def = it.definitionId;
+    const positions = [...new Set([it.preferredPosition, ...(it.possiblePositions || [])].map(posId).filter(x => x != null))];
+    let name = ""; try { name = A().playerName ? A().playerName({ id: String(def), defId: def, assetId: it.databaseId || it.assetId }) : ""; } catch (_) {}
+    if (!name) try { name = it.getStaticData ? it.getStaticData().name : ""; } catch (_) {}
+    return { id: String(it.id), item: it, definitionId: def, playerId: it.databaseId || it.assetId || (def & 16777215), name: name || "#" + def,
+      rating: it.rating, club: it.teamId, league: it.leagueId, nation: it.nationId, rareflag: it.rareflag, groups: it.groups || [], tier,
+      positions, pos: positions[0], tradeable, loan, academy, firstOwner: it.owners === 1, icon: it.rareflag === 12, hero: it.rareflag === 72 };
+  }
+  async function activeSquadIds() {
+    try {
+      const S = svc().Squad;
+      const r = await A().observe(S.requestSquadById(S.getActiveSquadId()));
+      const sq = (r && ((r.data && r.data.squad) || (r.response && r.response.squad))) || null;
+      return new Set(sq ? sq.getPlayers().map(p => p.item && String(p.item.id)).filter(Boolean) : []);
+    } catch (_) { return new Set(); }
+  }
+  async function gatherCards(f, say) {
+    const api = A();
+    say("Reading your club…");
+    const club = await api.pageAll(c => svc().Club.search(c), "club");
+    let storage = [];
+    if (f.storage) { say("Reading SBC storage…"); try { storage = await api.pageAll(c => svc().Item.searchStorageItems(c), "SBC storage"); } catch (_) {} }
+    const active = f.excludeActive ? await activeSquadIds() : new Set();
+    const seen = new Set();
+    const cards = [];
+    for (const it of [...club, ...storage]) {
+      if (!it || (it.isPlayer && !it.isPlayer())) continue;
+      const c = toCard(it);
+      if (seen.has(c.id) || c.loan || c.academy) continue;
+      seen.add(c.id);
+      if (active.has(c.id)) continue;
+      cards.push(c);
+    }
+    return cards;
+  }
+  function applyFilters(cards, f) {
+    return cards.filter(c =>
+      c.rating >= f.minRating && c.rating <= f.maxRating &&
+      (!f.untradeableOnly || !c.tradeable) &&
+      f.quality.includes(tierOf(c)) &&
+      (f.specials || c.rareflag <= 1) &&
+      !f.excluded.includes(c.id));
+  }
+  // What a card costs to use: tradeable cards their sell value (FUTNEXT price), untradeables nothing.
+  // A tiny extra for higher-rated cards keeps valuable untradeables for later when cheaper ones do.
+  async function priceCards(cards, say) {
+    const api = A();
+    const trade = cards.filter(c => c.tradeable);
+    let prices = {}, source = "none";
+    if (trade.length && api.futnextHere && await api.futnextHere()) {
+      say(`Getting prices for ${trade.length} tradeable cards from FUTNEXT…`);
+      try { prices = (await api.getPrices([...new Set(trade.map(c => String(c.definitionId)))])).prices || {}; source = "futnext"; } catch (_) {}
+    }
+    const rough = r => (r < 75 ? 300 : r < 80 ? 500 : r < 83 ? 900 : Math.round(Math.pow(r - 81, 2.6) * 400 + 600));
+    let estimated = 0;
+    for (const c of cards) {
+      if (!c.tradeable) c.coins = 0;
+      else if (prices[c.definitionId] > 0) c.coins = prices[c.definitionId];
+      else { c.coins = rough(c.rating); c.estimated = true; estimated++; }
+      c.cost = c.coins + Math.max(0, c.rating - 45) * 0.01;
+    }
+    return { source, estimated };
+  }
+
+  // ---------- cards to buy ----------
+  // Every card on the market (saved by Gallery Sync), priced through FUTNEXT. Only a shortlist is
+  // priced: the likely-cheap cards for each rating and slot position, and cards that meet a rule.
+  const POSID = { GK: 0, RWB: 2, RB: 3, CB: 5, LB: 7, LWB: 8, CDM: 10, RM: 12, CM: 14, LM: 16, CAM: 18, CF: 21, RW: 23, ST: 25, LW: 27 };
+  const posIdOf = n => { if (typeof n === "number") return n; const E = window.PlayerPosition, v = E && E[n]; return typeof v === "number" ? v : POSID[n]; };
+  async function marketPool(f, club, reqs, slots, say) {
+    const api = A();
+    if (!api.marketCards) return { error: "Cards to buy need the full extension (not the phone bookmark)." };
+    const all = await api.marketCards();
+    if (!all.length) return { error: "To suggest cards to buy, open the Gallery and press Sync once, so the optimizer knows every card on the market." };
+    if (!(await api.futnextHere())) return { error: "Prices for cards to buy come from the FUTNEXT enhancer. Install it (or turn it on) and reload the Web App." };
+    const owned = new Set(club.map(c => String(c.definitionId)));
+    const cards = all.filter(c => !owned.has(String(c.id))).map(c => ({
+      id: "m" + c.id, buy: true, item: null, definitionId: Number(c.defId || c.id), playerId: c.playerId, name: api.playerName ? api.playerName(c) : c.name,
+      rating: c.rating, club: c.club, league: c.league, nation: c.nation, rareflag: c.rareflag, groups: [], tier: c.rating >= 75 ? 3 : c.rating >= 65 ? 2 : 1,
+      positions: (c.positions || [c.pos]).map(posIdOf).filter(x => x != null), tradeable: true, firstOwner: false,
+      icon: !!c.icon || c.rareflag === 12, hero: !!c.hero || c.rareflag === 72 }))
+      .filter(c => c.positions.length && applyFilters([c], Object.assign({}, f, { untradeableOnly: false })).length);
+    const common = c => (c.rareflag <= 1 ? 0 : 1);
+    const order = (a, b) => common(a) - common(b) || a.rating - b.rating;
+    const pick = new Set();
+    const byRating = new Map();
+    cards.forEach(c => { if (!byRating.has(c.rating)) byRating.set(c.rating, []); byRating.get(c.rating).push(c); });
+    const wanted = [...new Set(slots.map(s => s.pos))];
+    for (const list of byRating.values()) {
+      list.sort(order);
+      for (const p of wanted) list.filter(c => c.positions.includes(p)).slice(0, 3).forEach(c => pick.add(c));
+    }
+    for (const q of reqs) if (q.type === "count" && q.op !== "<=") cards.filter(q.match).sort(order).slice(0, 80).forEach(c => pick.add(c));
+    const short = [...pick].slice(0, 1200);
+    const r = await api.getPrices(short.map(c => String(c.definitionId)), (d, n) => say(`Getting market prices from FUTNEXT: ${d} of ${n}…`));
+    if (r.asked && r.failed === r.asked) return { error: "FUTNEXT didn't return prices. Make sure you're signed in to FUTNEXT, then try again." };
+    const priced = short.filter(c => r.prices[c.definitionId] > 0);
+    priced.forEach(c => { c.coins = r.prices[c.definitionId]; c.cost = c.coins + Math.max(0, c.rating - 45) * 0.01; });
+    return { cards: priced };
+  }
+
+  // ---------- placing the squad (never submits) ----------
+  async function fillSquad(ch, plan) {
+    const sq = ch.squad;
+    const slots = readSlots(ch);
+    const all = sq.getPlayers ? sq.getPlayers() : [];
+    const byIndex = new Map(plan.map(p => [p.index, p.card]));
+    const items = all.map((slot, i) => {
+      const c = byIndex.get(i);
+      if (!c) return i < slots.length && slots[i].brick ? null : null;
+      const e = new UTItemEntity(); // eslint-disable-line no-undef
+      if (c.buy) { e.id = c.definitionId; e.definitionId = c.definitionId; e.concept = true; } // a placeholder to buy
+      else { e.id = c.item.id; e.definitionId = c.item.definitionId; e.concept = false; }
+      e.stackCount = 1;
+      return e;
+    });
+    sq.removeAllItems();
+    sq.setPlayers(items, true);
+    await A().observe(svc().SBC.saveChallenge(ch));
+    let loaded = null;
+    try { const r = await A().observe(svc().SBC.sbcDAO.loadChallenge(ch.id, ch.isInProgress ? ch.isInProgress() : true)); loaded = r && r.data && r.data.squad; } catch (_) {}
+    if (loaded && loaded.getPlayers) sq.setPlayers(loaded.getPlayers().map(p => p.item), true);
+    try { ch.onDataChange && ch.onDataChange.notify({ squad: sq }); } catch (_) {}
+    // EA's own check of each requirement
+    return (ch.eligibilityRequirements || []).map(r => { let met = null; try { met = ch.isRequirementMet ? !!ch.isRequirementMet(r) : null; } catch (_) {} return { label: reqLabel(r), met }; });
+  }
+
+  // ---------- panel ----------
+  const KEY = "gx-sbc-filters-v1";
+  const defaults = { minRating: 40, maxRating: 99, untradeableOnly: false, quality: [1, 2, 3], specials: true, excludeActive: true, storage: true, excluded: [], seconds: 8, buyIfNeeded: true, buyAlways: false };
+  const loadF = () => { try { return Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { return Object.assign({}, defaults); } };
+  const saveF = f => { try { localStorage.setItem(KEY, JSON.stringify(f)); } catch (_) {} };
+  let host = null, root = null, fab = null, state = { busy: false, msg: "", result: null, check: null };
+
+  const CSS = `
+    :host{all:initial} [hidden]{display:none!important}
+    .fab{position:fixed;right:18px;bottom:76px;z-index:2147483000;background:#1d6ff2;color:#fff;border:0;border-radius:24px;padding:11px 18px;font:800 13px/1 system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer}
+    .wrap{position:fixed;inset:0;z-index:2147483001;background:rgba(3,8,16,.72);display:flex;align-items:flex-start;justify-content:center;overflow:auto;font:14px/1.4 system-ui,sans-serif;color:#e8f0fb}
+    .card{background:#0c1626;border:1px solid #23344f;border-radius:16px;margin:28px 12px;width:min(980px,100%);padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+    h2{margin:0 0 4px;font-size:20px} h3{margin:16px 0 8px;font-size:14px;color:#9fb3cc;text-transform:uppercase;letter-spacing:.06em}
+    .mut{color:#8ea3bd}.small{font-size:12px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}
+    .btn{background:#152338;border:1px solid #2a3d5a;color:inherit;border-radius:9px;padding:8px 13px;font:600 13px system-ui,sans-serif;cursor:pointer}
+    .btn.pri{background:#22e3c3;color:#04201b;border-color:#22e3c3}.btn:disabled{opacity:.5;cursor:default}
+    .reqs{display:grid;gap:4px}.req{background:#101d31;border:1px solid #1f3049;border-radius:8px;padding:6px 10px;font-size:13px}.req.skip{border-color:#7a5a12;color:#ffd36b}.req.ok{border-color:#1f7a5c}.req.no{border-color:#8a2a2a}
+    .f{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+    label{display:flex;gap:8px;align-items:center;background:#101d31;border:1px solid #1f3049;border-radius:8px;padding:8px 10px}
+    input[type=number]{width:62px;background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px}
+    .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}.stat{background:#101d31;border:1px solid #1f3049;border-radius:10px;padding:10px}.stat b{display:block;font-size:18px;margin-top:2px}
+    table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}td,th{padding:6px 8px;border-bottom:1px solid #1c2b42;text-align:left}th{color:#8ea3bd;font-weight:600}
+    .tag{display:inline-block;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700;background:#16263d}.tag.free{background:#123c2f;color:#5ff0c4}.tag.est{background:#3a2d12;color:#ffd36b}.tag.buy{background:#3a1d12;color:#ffb38a}
+    .x{background:none;border:0;color:#ff9b9b;cursor:pointer;font-size:12px}
+    .note{background:#2a2108;border:1px solid #5a4510;color:#ffe2a0;border-radius:10px;padding:9px 12px;margin-top:10px;font-size:13px}
+    .good{background:#0d2a20;border-color:#1f7a5c;color:#b6f5dc}
+  `;
+  function ensureHost() {
+    if (host) return;
+    host = document.createElement("div");
+    host.id = "gx-sbc-host";
+    document.documentElement.appendChild(host);
+    root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>${CSS}</style><button class="fab" hidden>SBC SOLVER</button><div class="wrap" hidden></div>`;
+    fab = root.querySelector(".fab");
+    fab.addEventListener("click", openPanel);
+    root.querySelector(".wrap").addEventListener("click", onClick);
+    root.querySelector(".wrap").addEventListener("change", onChange);
+  }
+  function showFab(on) { ensureHost(); fab.hidden = !on; }
+  function closePanel() { if (root) root.querySelector(".wrap").hidden = true; }
+  function openPanel() { ensureHost(); state = { busy: false, msg: "", result: null, check: null }; root.querySelector(".wrap").hidden = false; draw(); }
+
+  function draw() {
+    const wrap = root.querySelector(".wrap");
+    const ch = current;
+    if (!ch) { wrap.innerHTML = `<div class="card"><h2>SBC solver</h2><p class="mut">Open an SBC challenge's squad first.</p><button class="btn" data-a="close">Close</button></div>`; return; }
+    const f = loadF();
+    let slots = [], parsed = { reqs: [], skipped: [] }, slotErr = "";
+    try { slots = readSlots(ch); parsed = parseReqs(ch, slots.filter(s => !s.brick).length); } catch (e) { slotErr = e.message; }
+    const skippedIdx = new Set(parsed.skipped.map(s => s.idx));
+    const reqs = (ch.eligibilityRequirements || []).map((r, i) => {
+      const chk = state.check && state.check[i];
+      const cls = skippedIdx.has(i) ? "skip" : chk ? (chk.met ? "ok" : chk.met === false ? "no" : "") : "";
+      return `<div class="req ${cls}">${esc(reqLabel(r) || "Requirement " + (i + 1))}${skippedIdx.has(i) ? " — <b>not modelled; check it yourself</b>" : ""}${chk && chk.met != null ? (chk.met ? " ✔" : " ✖") : ""}</div>`;
+    }).join("");
+    const q = n => f.quality.includes(n) ? "checked" : "";
+    const r = state.result;
+    let res = "";
+    if (r && r.ok) {
+      const rows = r.plan.map(p => `<tr><td>${esc(posName(p.pos))}</td><td>${esc(p.card.name)}</td><td>${p.card.rating}</td><td>${p.chem}</td><td>${p.card.buy ? `<span class="tag buy">buy ${fmt(p.card.coins)}</span>` : p.card.tradeable ? (p.card.estimated ? `<span class="tag est">~${fmt(p.card.coins)}</span>` : fmt(p.card.coins)) : '<span class="tag free">untradeable</span>'}</td><td><button class="x" data-x="${esc(p.card.id)}" title="Don't use this card">exclude</button></td></tr>`).join("");
+      res = `<h3>Solution</h3>
+        <div class="stats"><div class="stat"><span class="mut small">Cost (sell value used${r.buyCoins ? " + buys" : ""})</span><b>${fmt(r.coins)}</b></div>${r.buyCoins ? `<div class="stat"><span class="mut small">Coins to buy ${r.buys} card${r.buys === 1 ? "" : "s"}</span><b>${fmt(r.buyCoins)}</b></div>` : ""}<div class="stat"><span class="mut small">Squad rating</span><b>${r.check.rating}</b></div><div class="stat"><span class="mut small">Chemistry</span><b>${r.check.teamChem}</b></div><div class="stat"><span class="mut small">Result</span><b>${r.proven ? "Proven cheapest" : "Best found"}</b></div></div>
+        ${!r.proven && r.floor != null ? `<div class="note">No squad can cost less than ${fmt(r.floor)} (cheapest with chemistry left out). This one costs ${fmt(r.coins)}.</div>` : ""}
+        ${r.estimated ? `<div class="note">${r.estimated} card prices are rough estimates (no FUTNEXT price).</div>` : ""}
+        <table><tr><th>Slot</th><th>Player</th><th>OVR</th><th>Chem</th><th>Value</th><th></th></tr>${rows}</table>
+        <div class="row" style="margin-top:12px"><span class="mut small">Placing replaces the players in this squad${r.buys ? "; cards to buy go in as placeholders" : ""}. Nothing is submitted.</span><span class="sp"></span><button class="btn pri" data-a="fill" ${state.busy ? "disabled" : ""}>Place in squad</button></div>`;
+    } else if (r && !r.ok) res = `<div class="note">${esc(r.reason || "No squad found.")}</div>`;
+    wrap.innerHTML = `<div class="card">
+      <div class="row"><div><h2>${esc(ch.name || "SBC")}</h2><div class="mut small">Cheapest squad from your club${f.storage ? " and SBC storage" : ""}. Untradeable cards count as free; tradeable cards cost what you could sell them for.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
+      ${slotErr ? `<div class="note">${esc(slotErr)}</div>` : ""}
+      ${slots.length && slots.some(s => !s.brick && s.pos == null) ? `<div class="note">Couldn't read this formation's positions, so chemistry can't be worked out yet.</div>` : ""}
+      <h3>Requirements</h3><div class="reqs">${reqs || '<span class="mut">None</span>'}</div>
+      <h3>Filters</h3>
+      <div class="f">
+        <label>Rating <input type="number" data-f="minRating" value="${f.minRating}" min="40" max="99"> to <input type="number" data-f="maxRating" value="${f.maxRating}" min="40" max="99"></label>
+        <label><input type="checkbox" data-f="untradeableOnly" ${f.untradeableOnly ? "checked" : ""}> Untradeable only</label>
+        <label><input type="checkbox" data-q="1" ${q(1)}> Bronze <input type="checkbox" data-q="2" ${q(2)}> Silver <input type="checkbox" data-q="3" ${q(3)}> Gold</label>
+        <label><input type="checkbox" data-f="specials" ${f.specials ? "checked" : ""}> Allow special cards</label>
+        <label><input type="checkbox" data-f="excludeActive" ${f.excludeActive ? "checked" : ""}> Keep my active squad out</label>
+        <label><input type="checkbox" data-f="storage" ${f.storage ? "checked" : ""}> Use SBC storage</label>
+        <label><input type="checkbox" data-f="buyIfNeeded" ${f.buyIfNeeded ? "checked" : ""}> Suggest cards to buy if my club can't do it</label>
+        <label><input type="checkbox" data-f="buyAlways" ${f.buyAlways ? "checked" : ""}> Also buy when that's cheaper than using my cards</label>
+        <label>Search for <input type="number" data-f="seconds" value="${f.seconds}" min="3" max="60"> seconds</label>
+        ${f.excluded.length ? `<label>${f.excluded.length} excluded card${f.excluded.length === 1 ? "" : "s"} <button class="x" data-a="unexclude">clear</button></label>` : ""}
+      </div>
+      <div class="row" style="margin-top:14px"><span class="mut small">${esc(state.msg)}</span><span class="sp"></span><button class="btn pri" data-a="solve" ${state.busy ? "disabled" : ""}>${state.busy ? "Solving…" : "Solve"}</button></div>
+      ${res}
+    </div>`;
+  }
+  function onChange(e) {
+    const t = e.target, f = loadF();
+    if (t.dataset.q) { const n = Number(t.dataset.q); f.quality = t.checked ? [...new Set([...f.quality, n])] : f.quality.filter(x => x !== n); }
+    else if (t.dataset.f) f[t.dataset.f] = t.type === "checkbox" ? t.checked : Number(t.value);
+    saveF(f);
+  }
+  function onClick(e) {
+    const t = e.target.closest("[data-a],[data-x]");
+    if (!t) { if (e.target.classList.contains("wrap")) closePanel(); return; }
+    if (t.dataset.x) { const f = loadF(); f.excluded = [...new Set([...f.excluded, t.dataset.x])]; saveF(f); solveNow(); return; }
+    const a = t.dataset.a;
+    if (a === "close") closePanel();
+    else if (a === "unexclude") { const f = loadF(); f.excluded = []; saveF(f); draw(); }
+    else if (a === "solve") solveNow();
+    else if (a === "fill") placeNow();
+  }
+  const say = m => { state.msg = m; draw(); };
+
+  async function solveNow() {
+    if (state.busy || !current) return;
+    const ch = current, f = loadF();
+    state.busy = true; state.result = null; state.check = null; draw();
+    try {
+      const allSlots = readSlots(ch);
+      const slots = allSlots.filter(s => !s.brick);
+      if (slots.some(s => s.pos == null)) throw new Error("Couldn't read this formation's positions.");
+      const { reqs, skipped } = parseReqs(ch, slots.length);
+      const cards = applyFilters(await gatherCards(f, say), f);
+      const priced = await priceCards(cards, say);
+      say(`Searching ${cards.length} cards…`);
+      const eng = await engine();
+      const slotList = slots.map(s => ({ pos: s.pos, index: s.index }));
+      const run = pool => M.solve(eng, pool, slotList, reqs, {
+        timeMs: f.seconds * 1000,
+        onProgress: p => { state.msg = `Searching… best so far ${fmt(p.cost)}`; const el = root.querySelector(".row .mut.small"); if (el) el.textContent = state.msg; },
+      });
+      const canBuy = !f.untradeableOnly;
+      let r = f.buyAlways && canBuy ? { ok: false } : await run(cards);
+      let marketNote = "";
+      if (!r.ok && canBuy && (f.buyIfNeeded || f.buyAlways)) {
+        say(f.buyAlways ? "Looking at market prices…" : "Your club can't complete this. Looking for cards to buy…");
+        const m = await marketPool(f, cards, reqs, slots, say);
+        if (m.error) marketNote = m.error;
+        else { say(`Searching ${cards.length} of your cards and ${m.cards.length} to buy…`); r = await run(cards.concat(m.cards)); }
+      }
+      if (r.ok) {
+        const buys = r.squad.filter(q => q.card.buy);
+        r.buys = buys.length; r.buyCoins = buys.reduce((t, q) => t + q.card.coins, 0);
+      } else if (marketNote) r.reason = (r.reason || "No squad found") + ". " + marketNote;
+      if (r.ok) {
+        const ch2 = M.chemistry(r.squad);
+        r.plan = r.squad.map((q, j) => ({ index: q.slot.index, pos: q.slot.pos, card: q.card, chem: ch2[j] }));
+        r.estimated = r.squad.filter(q => q.card.estimated).length;
+      }
+      if (!r.ok && skipped.length) r.reason = (r.reason || "No squad found") + ". Some requirements aren't modelled; see the list.";
+      if (r.ok && r.coins === 0) r.proven = true; // nothing can cost less than free
+      state.result = r;
+      state.msg = r.ok ? `Done in ${(r.ms / 1000).toFixed(1)} s${eng ? "" : " (no optimiser in this browser: search only)"}.` : "";
+      if (priced.source !== "futnext" && cards.some(c => c.tradeable)) state.msg += " Prices are rough estimates: install FUTNEXT for real prices.";
+    } catch (e) {
+      state.result = { ok: false, reason: e.message || String(e) };
+      state.msg = "";
+    }
+    state.busy = false;
+    draw();
+  }
+  async function placeNow() {
+    if (!state.result || !state.result.ok || !current) return;
+    state.busy = true; say("Placing the squad…");
+    try {
+      state.check = await fillSquad(current, state.result.plan);
+      const unmet = state.check.filter(c => c.met === false).length;
+      state.msg = unmet ? `Placed. EA reports ${unmet} requirement${unmet === 1 ? "" : "s"} not met; see the list.` : "Placed. Review it in the Web App and submit when you're happy.";
+    } catch (e) { state.msg = "Couldn't place the squad: " + (e.message || e); }
+    state.busy = false; draw();
+  }
+})();

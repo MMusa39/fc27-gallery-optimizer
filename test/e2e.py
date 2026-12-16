@@ -149,6 +149,38 @@ BARE = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport
 GX = (ROOT / "dist" / "gx.js").read_text()
 BOOKMARK = (ROOT / "dist" / "bookmarklet.txt").read_text().strip()[len("javascript:"):]
 
+SBC_MOCK = """() => {
+  const NAMES = {0:"GK",3:"RB",5:"CB",7:"LB",10:"CDM",12:"RM",14:"CM",16:"LM",18:"CAM",23:"RW",25:"ST",27:"LW"};
+  window.UTLocalizationUtil = Object.assign(window.UTLocalizationUtil || {}, { positionIdToName: id => NAMES[id] || String(id) });
+  window.UTItemEntity = function () {};
+  const obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+  const S = services;
+  const search = S.Club.search.bind(S.Club);
+  window.__clubIds = [];
+  S.Club.search = c => { const o = search(c); return { observe(scope, cb) { o.observe(scope, (x, r) => {
+      (r.response.items || []).forEach(it => { it.isTradeable = () => it.id % 3 !== 0; it.getTier = () => it.rating >= 75 ? 3 : it.rating >= 65 ? 2 : 1;
+        it.databaseId = it.definitionId; it.possiblePositions = [it.preferredPosition]; window.__clubIds.push(String(it.id)); });
+      cb(x, r); }); } }; };
+  S.Item.searchStorageItems = () => obs({ success: true, response: { items: [], retrievedAll: true } });
+  S.Squad = { getActiveSquadId: () => 1, requestSquadById: () => obs({ success: true, data: { squad: { getPlayers: () => [] } } }) };
+  function Squad(pos) { this.slots = pos.map(p => ({ item: { isValid: () => false }, isBrick: () => false, getPosition: () => p })); }
+  Squad.prototype.getFieldPlayers = function () { return this.slots; };
+  Squad.prototype.getPlayers = function () { return this.slots; };
+  Squad.prototype.removeAllItems = function () { this.slots.forEach(s => { s.item = { isValid: () => false }; }); };
+  Squad.prototype.setPlayers = function (items) { items.forEach((it, i) => { if (this.slots[i]) this.slots[i].item = it ? Object.assign(it, { isValid: () => true }) : { isValid: () => false }; }); };
+  const squad = new Squad([0, 7, 5, 5, 3, 14, 14, 18, 27, 25, 23]);
+  const req = (scope, count, key, vals, text) => ({ scope, count, kvPairs: { _collection: { [key]: vals } }, buildString: () => text });
+  window.__ch = { id: 77, name: "Test SBC", squad, isInProgress: () => true, onDataChange: { notify() {} },
+    eligibilityRequirements: [req(0, -1, 19, [70], "Team Rating: Min. 70"), req(0, -1, 35, [10], "Total Chemistry: Min. 10"), req(0, 1, 11, [13], "Premier League: Min. 1 Player")],
+    isRequirementMet: () => true };
+  S.SBC = { saveChallenge: ch => { window.__saved = ch.squad.getPlayers().map(p => p.item && p.item.id); return obs({ success: true }); },
+    sbcDAO: { loadChallenge: () => obs({ success: true, data: { squad } }) },
+    submitChallenge: () => { window.__submitted = true; throw new Error("must not submit"); } };
+  window.UTSBCSquadDetailPanelView = function () {};
+  UTSBCSquadDetailPanelView.prototype.render = function () {};
+  UTSBCSquadDetailPanelView.prototype.destroyGeneratedElements = function () {};
+}"""
+
 BASE = "https://www.ea.com/ea-sports-fc/ultimate-team/web-app/"
 errors = []
 SVG = {
@@ -593,6 +625,54 @@ with sync_playwright() as p:
         xp.locator("#gx-host #fab").click()
         xp.frame_locator("#gx-host iframe").locator("button[data-cmd=syncGallery]").first.wait_for()
         print(f"ok  extension: loads the {'latest build from GitHub' if online else 'built-in copy (GitHub unreachable)'}; captures packs; Gallery opens on click")
+        if online:
+            # SBC solver on a stand-in challenge (shapes as the FUTNEXT enhancer uses them).
+            xp.evaluate("document.querySelector('#gx-host').shadowRoot.querySelector('.ov').style.display='none'")  # close the Gallery
+            xp.evaluate(SBC_MOCK)
+            xp.wait_for_timeout(1600)  # the solver hooks the SBC panel within a second
+            xp.evaluate("new UTSBCSquadDetailPanelView().render(window.__ch)")
+            sb = xp.locator("#gx-sbc-host")
+            sb.locator(".fab:not([hidden])").wait_for()
+            sb.locator(".fab").click()
+            sb.locator(".req").first.wait_for()
+            assert sb.locator(".req").count() == 3 and sb.locator(".req.skip").count() == 0
+            sb.locator("[data-f=seconds]").fill("4"); sb.locator("[data-f=seconds]").dispatch_event("change")
+            sb.locator("button[data-a=solve]").click()
+            try: sb.locator("text=Solution").wait_for(timeout=60000)
+            except Exception:
+                xp.screenshot(path=str(ROOT / "test" / "shot_sbc_fail.png")); print("debug", sb.locator(".card").inner_text()); raise
+            rows = sb.locator("table tr").count() - 1
+            msg = sb.locator(".row .mut.small").first.inner_text()
+            stats = sb.locator(".stats").inner_text()
+            assert rows == 11 and "no optimiser" not in msg, (rows, msg)
+            xp.screenshot(path=str(ROOT / "test" / "shot_sbc.png"))
+            sb.locator("button[data-a=fill]").click()
+            sb.locator("text=Placed").wait_for(timeout=20000)
+            saved = xp.evaluate("window.__saved")
+            assert len([x for x in saved if x]) == 11 and not xp.evaluate("window.__submitted"), saved
+            club_ids = set(xp.evaluate("window.__clubIds"))
+            assert all(str(x) in club_ids for x in saved if x)
+            print(f"ok  SBC solver: requirements read, GLPK ran in the background worker, {rows} players placed (all from the club), nothing submitted; " + stats.replace(chr(10), " "))
+            # Buy fallback: nobody in the club is from nation 999, so the solver must suggest a card to buy.
+            xp.evaluate("""() => {
+              const api = window.__gxApi;
+              const base = { rating: 60, club: 1, league: 13, rareflag: 1, positions: ['ST', 'CB', 'GK'] };
+              api.marketCards = async () => [Object.assign({}, base, { id: '880001', defId: 880001, playerId: 1, name: 'Buy Me', nation: 999 }),
+                                             Object.assign({}, base, { id: '880002', defId: 880002, playerId: 2, name: 'Pricey', nation: 999, rating: 61 })];
+              api.futnextHere = async () => true;
+              api.getPrices = async ids => ({ prices: { 880001: 400, 880002: 2500 }, asked: ids.length, failed: 0 });
+              const r = window.__ch.eligibilityRequirements[2];
+              r.kvPairs = { _collection: { 10: [999] } }; r.buildString = () => 'Nation 999: Min. 1 Player';
+            }""")
+            sb.locator("button[data-a=close]").click(); sb.locator(".fab").click()
+            sb.locator("button[data-a=solve]").click()
+            sb.locator("text=Solution").wait_for(timeout=60000)
+            body = sb.locator(".card").inner_text()
+            assert "Buy Me" in body and "buy 400" in body and "Pricey" not in body, body[-600:]
+            sb.locator("button[data-a=fill]").click()
+            sb.locator("text=Placed").wait_for(timeout=20000)
+            assert 880001 in xp.evaluate("window.__saved")
+            print("ok  SBC solver: when the club can't meet a rule, it suggests the cheapest card to buy (400 over 2,500) and places it as a placeholder")
         ext.close()
 
 if errors:

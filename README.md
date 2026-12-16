@@ -2,6 +2,8 @@
 
 A Chrome extension for the FC 27 Ultimate Team Web App. It lists the Gallery sets, and its **Solve** button picks the highest-scoring cards for any set from your full Gallery history (every card you've ever owned), including the tag bonuses that the in-game Autocomplete ignores. You add the cards and grade the set yourself in-game.
 
+It also has an **SBC solver**: on any SBC challenge it finds the cheapest squad from your club and SBC storage that meets the requirements, and can place it in the squad for you (it never submits).
+
 ## Install
 
 1. Unzip this folder.
@@ -9,7 +11,7 @@ A Chrome extension for the FC 27 Ultimate Team Web App. It lists the Gallery set
 3. Click **Load unpacked** and select the unzipped folder.
 4. Open the [Web App](https://www.ea.com/ea-sports-fc/ultimate-team/web-app/), log in, and click the green **Gallery** button in the bottom-right corner.
 
-**Updates are automatic.** Each time the Web App opens, the extension loads the latest version from this repository (`dist/gx.js`), the same file the phone bookmark uses. If GitHub can't be reached, it uses the copy built into the extension. You only need to reinstall if `manifest.json`, `src/hook.js` or `src/loader.js` change.
+**Updates are automatic.** Each time the Web App opens, the extension loads the latest version from this repository (`dist/gx.js`), the same file the phone bookmark uses. If GitHub can't be reached, it uses the copy built into the extension. You only need to reinstall if `manifest.json`, `src/hook.js`, `src/loader.js`, `src/background.js` or `vendor/` change (version 3.0 added the SBC solver's background worker, so it needs one reinstall).
 
 ## On a phone (no extension needed)
 
@@ -75,6 +77,19 @@ Logging in to the game logs you out of the Web App. Two ways to keep going:
 - **Download for offline use** (⋯ menu) saves the whole Gallery as one HTML file, including your cards, every set and the solver. Open it on your computer or phone any time, even with no Web App session. You can browse, solve, lock, exclude and tick cards in it. Card pictures load whenever you're online.
 - **Inside the Web App**, the GALLERY button keeps working after you're logged out. Your history is saved, so only syncing needs a login.
 
+## SBC solver
+
+Open an SBC challenge's squad in the Web App and click the blue **SBC SOLVER** button.
+
+- **Cost:** untradeable cards are free; tradeable cards cost what you could sell them for (FUTNEXT prices, so install FUTNEXT for real numbers; without it, prices are rough estimates by rating). Among free cards it uses lower-rated ones first.
+- **Filters:** rating range, untradeable only, bronze / silver / gold, special cards allowed, keep your active squad out, use SBC storage, and cards you exclude from a solution.
+- **Cards to buy:** if your club can't complete the SBC, it suggests the cheapest cards to buy (market prices from FUTNEXT; needs one Gallery Sync so it knows every card). You can also let it buy whenever that's cheaper than using your own cards.
+- **Place in squad** puts the players in the challenge's squad (cards to buy go in as placeholders). It never submits; check the squad and submit yourself.
+- **Proven cheapest vs Best found:** without chemistry requirements the answer is proven cheapest. With chemistry it searches for the set time and says **Best found**, with the lowest cost any squad could have.
+- Requirements it can't model yet are marked in yellow; check those yourself.
+
+The exact optimiser is [GLPK](https://www.gnu.org/software/glpk/) (WebAssembly build from [glpk.js](https://github.com/jvail/glpk.js)), which runs in the extension's background worker. The phone bookmark has no background worker, so there it uses the search only.
+
 ## Where the Gallery history comes from
 
 EA attaches an `isCollected` flag to every item it sends: true means that card version is in your Gallery history. The Web App ignores the flag, so the extension copies it onto each item as it loads. **Sync Gallery history** then runs the Web App's concept-player search over every player definition in the game and keeps the results marked `isCollected`.
@@ -131,10 +146,16 @@ The tag rules match FUTNEXT's tag definitions:
 - `src/`: the source. The installed extension runs only `src/hook.js` (watches the Web App's responses) and `src/loader.js` (loads `dist/gx.js`).
 - `dist/gx.js`: all of `src/` in one file. The extension and the phone bookmark both load it from GitHub, so pushing a new build updates everyone. Rebuild it with `node tools/build-bookmarklet.js` after changing `src/`.
 - `catalog/catalog.json`: the hosted set list.
+- `src/background.js` and `vendor/glpk/`: the extension's background worker, which runs GLPK for the SBC solver.
+
+## Licence
+
+GNU General Public License v3 (see `LICENSE`), because the extension includes GLPK, which is GPL-3.
 
 ## Tests
 
 ```
 node test/test.js        # scoring and optimizer, including brute-force comparisons
+node test/test-sbc.mjs   # SBC solver model vs. brute force
 python3 test/e2e.py      # runs the extension on a mock Web App in Chrome
 ```
