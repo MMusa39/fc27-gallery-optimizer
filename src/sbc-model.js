@@ -538,5 +538,39 @@
     return Object.assign(done(best, cost(best) === (floor ?? 0) && floor != null || cost(best) === 0, "search"), { rounds, wins, floor });
   }
 
-  return { GLP, refill, solve, shortfall, quickSolve, reduce, CHEM, inPos, isIcon, isHero, squadRating, chemistry, evaluate, buildModel };
+  // Work Area SBCs (FC 27 "one-click" challenges): any number of eligible cards whose points
+  // (card.score) add up to `need`. Exact: the cheapest set by 0/1 knapsack over "at least w points".
+  // Returns the chosen cards, or null if all of them together fall short.
+  function cover(cards, need) {
+    if (need <= 0) return [];
+    // Per points value, only the cheapest ceil(need / points) cards can ever be useful.
+    const by = new Map();
+    for (const c of cards) {
+      if (!(c.score > 0)) continue;
+      const k = Math.min(c.score, need);
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(c);
+    }
+    const items = [];
+    for (const [k, list] of by) { list.sort((a, b) => a.cost - b.cost); items.push(...list.slice(0, Math.ceil(need / k))); }
+    if (items.reduce((t, c) => t + Math.min(c.score, need), 0) < need) return null;
+    const W = need, n = items.length, f = new Float64Array(W + 1).fill(Infinity);
+    f[0] = 0;
+    const take = new Uint8Array(Math.ceil((n * (W + 1)) / 8));
+    for (let i = 0; i < n; i++) {
+      const s = Math.min(items[i].score, W), cost = items[i].cost, base = i * (W + 1);
+      for (let w = W; w > 0; w--) {
+        const v = cost + f[w > s ? w - s : 0];
+        if (v < f[w]) { f[w] = v; const b = base + w; take[b >> 3] |= 1 << (b & 7); }
+      }
+    }
+    const out = [];
+    for (let i = n - 1, w = W; i >= 0 && w > 0; i--) {
+      const b = i * (W + 1) + w;
+      if (take[b >> 3] & (1 << (b & 7))) { out.push(items[i]); w = Math.max(0, w - Math.min(items[i].score, W)); }
+    }
+    return out;
+  }
+
+  return { GLP, refill, solve, shortfall, quickSolve, reduce, CHEM, inPos, isIcon, isHero, squadRating, chemistry, evaluate, buildModel, cover };
 });

@@ -66,4 +66,16 @@ for (let t = 0; t < 60; t++) {
   if (r.status === "optimal" && r.cost === best && r.ev.ok) ok++; else { bad++; console.log("case", t, "milp", r.status, r.cost, r.ev && r.ev.failed.map(f => f.type), "brute", best); }
 }
 console.log(`brute force: ${ok}/${ok + bad} match (${both} feasible)`);
-if (bad) process.exit(1);
+// Work Area SBCs: cheapest cards whose points reach a target, vs. every subset.
+let cok = 0, cbad = 0;
+for (let t = 0; t < 300; t++) {
+  const n = 1 + Math.floor(rnd() * 12), need = Math.floor(rnd() * 400);
+  const cs = [...Array(n)].map((_, i) => ({ id: i, score: Math.floor(rnd() * 150), cost: rnd() < 0.3 ? 0.01 * Math.floor(rnd() * 10) : Math.floor(rnd() * 1000) }));
+  let best = Infinity;
+  for (let m = 0; m < 1 << n; m++) { let sc = 0, c = 0; for (let i = 0; i < n; i++) if (m >> i & 1) { sc += cs[i].score; c += cs[i].cost; } if (sc >= need && c < best) best = c; }
+  const r = M.cover(cs, need);
+  const rc = r ? r.reduce((a, c) => a + c.cost, 0) : Infinity, rs = r ? r.reduce((a, c) => a + c.score, 0) : 0;
+  if ((best === Infinity && r === null) || (r && Math.abs(rc - best) < 1e-9 && rs >= need)) cok++; else cbad++;
+}
+console.log(`work area (points target) vs brute force: ${cok}/${cok + cbad} match`);
+if (bad || cbad) process.exit(1);

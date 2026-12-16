@@ -688,6 +688,35 @@ with sync_playwright() as p:
             assert 880001 in xp.evaluate("window.__saved")
             assert not xp.evaluate("window.__bought") and not xp.evaluate("window.__submitted")
             print(f"ok  SBC solver: when the club can't meet a rule, it suggests the cheapest card to buy and checks it on the market (FUTNEXT 400, but 3 listed only up to 450, in {len(srch)} searches); placed as a placeholder; nothing bought or submitted")
+            # Work Area SBC: cards (OVR 70+) whose points reach 5,000, with 1,000 already submitted.
+            xp.evaluate("""() => {
+              window.__ch2 = { id: 88, name: "Points SBC", scoreRequirement: 5000, submittedScore: 1000,
+                eligibilityRequirements: [{ scope: 0, count: -1, kvPairs: { _collection: { 40: [70], 41: [1] } }, buildString: () => 'OVR Min: 70' }] };
+              const sel = new Set();
+              const vm = { _itemEntityMap: new Map(), _itemScoreMap: new Map(), _itemTabMap: new Map(), _tabStates: new Map([['club', {}], ['storage', {}]]),
+                getChallenge: () => window.__ch2, getSelectionLimit: () => 30, clearSelection: () => sel.clear(),
+                selectItem: it => { if (sel.size >= 30) return false; sel.add(it.id); return true; },
+                getSelectedScore: () => [...sel].reduce((t, id) => t + (vm._itemScoreMap.get(id) || 0), 0), _recalculateSelectedScore() {} };
+              window.__vm = vm; window.__sel = sel;
+              window.UTOneClickSBCWorkAreaViewController = function () {};
+              const P = UTOneClickSBCWorkAreaViewController.prototype;
+              P.viewDidAppear = function () {}; P.viewWillDisappear = function () {}; P.getViewModel = () => vm;
+            }""")
+            xp.wait_for_timeout(1600)
+            sb.locator("button[data-a=close]").click()
+            xp.evaluate("window.__wa = new UTOneClickSBCWorkAreaViewController(); window.__wa.viewDidAppear()")
+            sb.locator(".fab").click()
+            assert "4,000" not in sb.locator(".card").inner_text() and "5,000 points (1,000 already submitted)" in sb.locator(".card").inner_text()
+            sb.locator("button[data-a=solve]").click()
+            sb.locator("text=Solution").wait_for(timeout=60000)
+            wtxt = sb.locator(".card").inner_text()
+            sb.locator("button[data-a=fill]").click()
+            sb.locator("text=/^Selected \\d+ cards/").wait_for(timeout=10000)
+            got = xp.evaluate("""() => { const vm = window.__vm, ids = [...window.__sel];
+              return { n: ids.length, pts: vm.getSelectedScore(), minOvr: Math.min(...ids.map(id => vm._itemEntityMap.get(id).rating)) }; }""")
+            assert got["pts"] >= 4000 and got["minOvr"] >= 70 and 0 < got["n"] <= 30, got
+            assert not xp.evaluate("window.__submitted") and not xp.evaluate("window.__bought")
+            print(f"ok  SBC solver, Work Area: {got['n']} cards (all OVR 70+) selected for {got['pts']:,} of the 4,000 points still needed; nothing submitted")
         ext.close()
 
 if errors:

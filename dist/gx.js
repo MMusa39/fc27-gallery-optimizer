@@ -3422,7 +3422,41 @@ window.GallerySolver = (${solverSrc})(window);
     return Object.assign(done(best, cost(best) === (floor ?? 0) && floor != null || cost(best) === 0, "search"), { rounds, wins, floor });
   }
 
-  return { GLP, refill, solve, shortfall, quickSolve, reduce, CHEM, inPos, isIcon, isHero, squadRating, chemistry, evaluate, buildModel };
+  // Work Area SBCs (FC 27 "one-click" challenges): any number of eligible cards whose points
+  // (card.score) add up to `need`. Exact: the cheapest set by 0/1 knapsack over "at least w points".
+  // Returns the chosen cards, or null if all of them together fall short.
+  function cover(cards, need) {
+    if (need <= 0) return [];
+    // Per points value, only the cheapest ceil(need / points) cards can ever be useful.
+    const by = new Map();
+    for (const c of cards) {
+      if (!(c.score > 0)) continue;
+      const k = Math.min(c.score, need);
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(c);
+    }
+    const items = [];
+    for (const [k, list] of by) { list.sort((a, b) => a.cost - b.cost); items.push(...list.slice(0, Math.ceil(need / k))); }
+    if (items.reduce((t, c) => t + Math.min(c.score, need), 0) < need) return null;
+    const W = need, n = items.length, f = new Float64Array(W + 1).fill(Infinity);
+    f[0] = 0;
+    const take = new Uint8Array(Math.ceil((n * (W + 1)) / 8));
+    for (let i = 0; i < n; i++) {
+      const s = Math.min(items[i].score, W), cost = items[i].cost, base = i * (W + 1);
+      for (let w = W; w > 0; w--) {
+        const v = cost + f[w > s ? w - s : 0];
+        if (v < f[w]) { f[w] = v; const b = base + w; take[b >> 3] |= 1 << (b & 7); }
+      }
+    }
+    const out = [];
+    for (let i = n - 1, w = W; i >= 0 && w > 0; i--) {
+      const b = i * (W + 1) + w;
+      if (take[b >> 3] & (1 << (b & 7))) { out.push(items[i]); w = Math.max(0, w - Math.min(items[i].score, W)); }
+    }
+    return out;
+  }
+
+  return { GLP, refill, solve, shortfall, quickSolve, reduce, CHEM, inPos, isIcon, isHero, squadRating, chemistry, evaluate, buildModel, cover };
 });
 
 ;
@@ -3462,12 +3496,32 @@ window.GallerySolver = (${solverSrc})(window);
     const V = window.UTSBCSquadDetailPanelView;
     if (!V || !V.prototype || V.prototype.__gxSbc) return !!(V && V.prototype && V.prototype.__gxSbc);
     const render = V.prototype.render, destroy = V.prototype.destroyGeneratedElements;
-    V.prototype.render = function (ch) { try { if (ch && ch.eligibilityRequirements) { current = ch; showFab(true); } } catch (_) {} return render.apply(this, arguments); };
+    V.prototype.render = function (ch) { try { if (ch && ch.eligibilityRequirements) { current = ch; work = null; showFab(true); } } catch (_) {} return render.apply(this, arguments); };
     if (destroy) V.prototype.destroyGeneratedElements = function () { try { current = null; showFab(false); closePanel(); } catch (_) {} return destroy.apply(this, arguments); };
     V.prototype.__gxSbc = true;
     return true;
   }
-  const hookTimer = setInterval(() => { if (hookPanel()) clearInterval(hookTimer); }, 1000);
+  // Work Area SBCs (FC 27 "one-click" challenges: add cards until their points reach a target).
+  let work = null; // the Work Area screen's controller while it's open
+  function hookWork() {
+    const C = window.UTOneClickSBCWorkAreaViewController;
+    if (!C || !C.prototype) return false;
+    if (C.prototype.__gxSbc) return true;
+    const appear = C.prototype.viewDidAppear, leave = C.prototype.viewWillDisappear;
+    C.prototype.viewDidAppear = function () {
+      const r = appear.apply(this, arguments);
+      try { work = this; current = this.getViewModel().getChallenge(); showFab(true); } catch (_) {}
+      return r;
+    };
+    C.prototype.viewWillDisappear = function () {
+      try { if (work === this) { work = null; current = null; showFab(false); closePanel(); } } catch (_) {}
+      return leave.apply(this, arguments);
+    };
+    C.prototype.__gxSbc = true;
+    return true;
+  }
+  let tries = 0;
+  const hookTimer = setInterval(() => { const a = hookPanel(), b = hookWork(); if ((a && b) || ++tries > 300) clearInterval(hookTimer); }, 1000);
 
   // ---------- requirements ----------
   // EA keys (SBCEligibilityKey) and scopes: 0 at least, 1 at most, 2 exactly.
@@ -3477,9 +3531,10 @@ window.GallerySolver = (${solverSrc})(window);
   function reqLabel(r) { try { return r.buildString ? r.buildString() : ""; } catch (_) { return ""; } }
   function parseReqs(ch, N) {
     const out = [], skipped = [];
+    let playerCount = 0;
     (ch.eligibilityRequirements || []).forEach((r, idx) => {
       const coll = (r.kvPairs && (r.kvPairs._collection || r.kvPairs)) || {};
-      const entries = Object.entries(coll).map(([k, v]) => [Number(k), (Array.isArray(v) ? v : [v]).map(Number)]);
+      const entries = Object.entries(coll).map(([k, v]) => [Number(k), (Array.isArray(v) ? v : [v]).map(Number)]).filter(([k]) => k !== 41); // 41 goes with 40: "each player"
       const op = OP[r.scope] || ">=";
       const all = r.count == null || r.count < 0; // applies to every player
       const label = reqLabel(r);
@@ -3511,16 +3566,22 @@ window.GallerySolver = (${solverSrc})(window);
           break;
         }
         case 17: countOf(c => v.includes(tierOf(c)), true); break;
+        case 40: { // OVR of each player (Work Area SBCs)
+          const x = v[0], m = op === ">=" ? (c => c.rating >= x) : op === "<=" ? (c => c.rating <= x) : (c => c.rating === x);
+          if (all) add({ type: "count", op: "<=", value: 0, match: c => !m(c), ratingSensitive: true });
+          else add({ type: "count", op: ">=", value: r.count, match: m, ratingSensitive: true });
+          break;
+        }
         case 26: countOf(c => c.rating >= v[0], true); break;
         case 27: countOf(c => c.rating === v[0], true); break;
         case 28: countOf(c => c.rating <= v[0], true); break;
         case 4: case 5: case 6: add({ type: "same", field: FIELD[key], op, value: v[0] }); break;
         case 7: case 8: case 9: add({ type: "distinct", field: FIELD[key], op, value: v[0] }); break;
-        case 2: if (v[0] < N) skipped.push({ idx, label: label || `Number of players: ${v[0]}` }); break;
+        case 2: if (N && v[0] < N) playerCount = v[0]; break; // fewer players than open slots
         default: skipped.push({ idx, label: label || `requirement type ${key}` });
       }
     });
-    return { reqs: out, skipped };
+    return { reqs: out, skipped, playerCount };
   }
 
   // ---------- the squad's slots ----------
@@ -3560,7 +3621,8 @@ window.GallerySolver = (${solverSrc})(window);
     if (!name) try { name = it.getStaticData ? it.getStaticData().name : ""; } catch (_) {}
     return { id: String(it.id), item: it, definitionId: def, playerId: it.databaseId || it.assetId || (def & 16777215), name: name || "#" + def,
       rating: it.rating, club: it.teamId, league: it.leagueId, nation: it.nationId, rareflag: it.rareflag, groups: it.groups || [], tier,
-      positions, pos: positions[0], tradeable, loan, academy, firstOwner: it.owners === 1, icon: it.rareflag === 12, hero: it.rareflag === 72 };
+      positions, pos: positions[0], tradeable, loan, academy, firstOwner: it.owners === 1, icon: it.rareflag === 12, hero: it.rareflag === 72,
+      score: it.sbsScore || 0, value: it._marketAverage || 0 };
   }
   async function activeSquadIds() {
     try {
@@ -3579,9 +3641,11 @@ window.GallerySolver = (${solverSrc})(window);
     const active = f.excludeActive ? await activeSquadIds() : new Set();
     const seen = new Set();
     const cards = [];
+    const inStorage = new Set(storage.map(it => it && it.id));
     for (const it of [...club, ...storage]) {
       if (!it || (it.isPlayer && !it.isPlayer())) continue;
       const c = toCard(it);
+      c.storage = inStorage.has(it.id);
       if (seen.has(c.id) || c.loan || c.academy) continue;
       seen.add(c.id);
       if (active.has(c.id)) continue;
@@ -3599,6 +3663,10 @@ window.GallerySolver = (${solverSrc})(window);
   }
   // What a card costs to use: tradeable cards their sell value (FUTNEXT price), untradeables nothing.
   // A tiny extra for higher-rated cards keeps valuable untradeables for later when cheaper ones do.
+  // Coins decide. Between equally priced cards (above all free untradeables), a small extra of 0.5% of
+  // what EA values the card at keeps the more valuable ones for later.
+  const roughValue = r => (r < 75 ? 300 : r < 80 ? 500 : r < 83 ? 900 : Math.round(Math.pow(r - 81, 2.6) * 400 + 600));
+  const costOf = c => c.coins + 0.005 * (c.value > 0 ? c.value : roughValue(c.rating));
   async function priceCards(cards, say) {
     const api = A();
     const trade = cards.filter(c => c.tradeable);
@@ -3607,13 +3675,13 @@ window.GallerySolver = (${solverSrc})(window);
       say(`Getting prices for ${trade.length} tradeable cards from FUTNEXT…`);
       try { prices = (await api.getPrices([...new Set(trade.map(c => String(c.definitionId)))])).prices || {}; source = "futnext"; } catch (_) {}
     }
-    const rough = r => (r < 75 ? 300 : r < 80 ? 500 : r < 83 ? 900 : Math.round(Math.pow(r - 81, 2.6) * 400 + 600));
+    const rough = roughValue;
     let estimated = 0;
     for (const c of cards) {
       if (!c.tradeable) c.coins = 0;
       else if (prices[c.definitionId] > 0) c.coins = prices[c.definitionId];
       else { c.coins = rough(c.rating); c.estimated = true; estimated++; }
-      c.cost = c.coins + Math.max(0, c.rating - 45) * 0.01;
+      c.cost = costOf(c);
     }
     return { source, estimated };
   }
@@ -3634,8 +3702,9 @@ window.GallerySolver = (${solverSrc})(window);
       id: "m" + c.id, buy: true, item: null, definitionId: Number(c.defId || c.id), playerId: c.playerId, name: api.playerName ? api.playerName(c) : c.name,
       rating: c.rating, club: c.club, league: c.league, nation: c.nation, rareflag: c.rareflag, groups: [], tier: c.rating >= 75 ? 3 : c.rating >= 65 ? 2 : 1,
       positions: (c.positions || [c.pos]).map(posIdOf).filter(x => x != null), tradeable: true, firstOwner: false,
-      icon: !!c.icon || c.rareflag === 12, hero: !!c.hero || c.rareflag === 72 }))
-      .filter(c => c.positions.length && applyFilters([c], Object.assign({}, f, { untradeableOnly: false })).length);
+      icon: !!c.icon || c.rareflag === 12, hero: !!c.hero || c.rareflag === 72, score: c.score || 0 }))
+      .filter(c => (slots.length ? c.positions.length : c.score > 0) && applyFilters([c], Object.assign({}, f, { untradeableOnly: false })).length)
+      .filter(c => reqs.every(q => !(q.type === "count" && q.op === "<=" && q.value === 0) || !q.match(c)));
     const common = c => (c.rareflag <= 1 ? 0 : 1);
     const order = (a, b) => common(a) - common(b) || a.rating - b.rating;
     const pick = new Set();
@@ -3644,6 +3713,7 @@ window.GallerySolver = (${solverSrc})(window);
     const wanted = [...new Set(slots.map(s => s.pos))];
     for (const list of byRating.values()) {
       list.sort(order);
+      if (!wanted.length) list.slice(0, 8).forEach(c => pick.add(c)); // Work Area: the likely-cheap cards of each rating
       for (const p of wanted) list.filter(c => c.positions.includes(p)).slice(0, 3).forEach(c => pick.add(c));
     }
     for (const q of reqs) if (q.type === "count" && q.op !== "<=") cards.filter(q.match).sort(order).slice(0, 80).forEach(c => pick.add(c));
@@ -3651,7 +3721,7 @@ window.GallerySolver = (${solverSrc})(window);
     const r = await api.getPrices(short.map(c => String(c.definitionId)), (d, n) => say(`Getting market prices from FUTNEXT: ${d} of ${n}…`));
     if (r.asked && r.failed === r.asked) return { error: "FUTNEXT didn't return prices. Make sure you're signed in to FUTNEXT, then try again." };
     const priced = short.filter(c => r.prices[c.definitionId] > 0);
-    priced.forEach(c => { c.coins = r.prices[c.definitionId]; c.cost = c.coins + Math.max(0, c.rating - 45) * 0.01; });
+    priced.forEach(c => { c.coins = r.prices[c.definitionId]; c.cost = costOf(c); });
     return { cards: priced };
   }
 
@@ -3790,7 +3860,9 @@ window.GallerySolver = (${solverSrc})(window);
     if (!ch) { wrap.innerHTML = `<div class="card"><h2>SBC solver</h2><p class="mut">Open an SBC challenge's squad first.</p><button class="btn" data-a="close">Close</button></div>`; return; }
     const f = loadF();
     let slots = [], parsed = { reqs: [], skipped: [] }, slotErr = "";
-    try { slots = readSlots(ch); parsed = parseReqs(ch, slots.filter(s => !s.brick).length); } catch (e) { slotErr = e.message; }
+    const wi = work ? workInfo() : null;
+    if (wi) { parsed = parseReqs(ch, 0); const each = parsed.reqs.filter(q => q.type === "count" && q.op === "<=" && q.value === 0); parsed.reqs.filter(q => !each.includes(q)).forEach(q => parsed.skipped.push({ idx: q.idx })); }
+    else try { slots = readSlots(ch); parsed = parseReqs(ch, slots.filter(s => !s.brick).length); } catch (e) { slotErr = e.message; }
     const skippedIdx = new Set(parsed.skipped.map(s => s.idx));
     const reqs = (ch.eligibilityRequirements || []).map((r, i) => {
       const chk = state.check && state.check[i];
@@ -3800,7 +3872,19 @@ window.GallerySolver = (${solverSrc})(window);
     const q = n => f.quality.includes(n) ? "checked" : "";
     const r = state.result;
     let res = "";
-    if (r && r.ok) {
+    if (r && r.ok && r.kind === "work") {
+      const owned = r.cards.filter(c => !c.buy).length, batches = Math.ceil(owned / r.limit);
+      const rows = r.cards.map((c, i) => `<tr><td>${c.buy ? "" : Math.floor(r.cards.slice(0, i).filter(x => !x.buy).length / r.limit) + 1}</td><td>${esc(c.name)}${c.storage ? ' <span class="tag">storage</span>' : ""}</td><td>${c.rating}</td><td>${fmt(c.score)}</td><td>${priceCell(c)}</td><td><button class="x" data-x="${esc(c.id)}" title="Don't use this card">exclude</button></td></tr>`).join("");
+      res = `<h3>Solution</h3>
+        <div class="stats"><div class="stat"><span class="mut small">Cost (sell value used${r.buyCoins ? " + buys" : ""})</span><b>${fmt(r.coins)}</b></div>${r.buyCoins ? `<div class="stat"><span class="mut small">Suggested buys: ${r.buys} card${r.buys === 1 ? "" : "s"}</span><b>${fmt(r.buyCoins)}</b></div>` : ""}<div class="stat"><span class="mut small">Points</span><b>${fmt(r.points)} / ${fmt(r.need)}</b></div><div class="stat"><span class="mut small">Cards</span><b>${r.cards.length}${batches > 1 ? ` (${batches} submissions)` : ""}</b></div><div class="stat"><span class="mut small">Result</span><b>Proven cheapest</b></div></div>
+        ${batches > 1 ? `<div class="note">The Work Area takes ${r.limit} cards per submission, so this takes ${batches}. "Select" picks the first ${r.limit}; after you submit them, press Solve again.</div>` : ""}
+        ${r.unmodelled ? `<div class="note">Some requirements aren't modelled (yellow); check them yourself.</div>` : ""}
+        ${r.checked ? `<div class="note good">${r.checked} tradeable card${r.checked === 1 ? "" : "s"} checked on the market: each price is one at which at least 3 are listed.</div>` : ""}
+        ${r.liveNote ? `<div class="note">${esc(r.liveNote)}</div>` : ""}
+        ${r.estimated ? `<div class="note">${r.estimated} card prices are rough estimates (no FUTNEXT price).</div>` : ""}
+        <table><tr><th>Sub.</th><th>Player</th><th>OVR</th><th>Points</th><th>Value</th><th></th></tr>${rows}</table>
+        <div class="row" style="margin-top:12px"><span class="mut small">Selecting only ticks cards in the Work Area${r.buys ? "; buy the suggested cards yourself" : ""}. It never buys or submits; you press Submit.</span><span class="sp"></span><button class="btn pri" data-a="fill" ${state.busy || !owned ? "disabled" : ""}>Select${batches > 1 ? ` first ${r.limit}` : ""} in Work Area</button></div>`;
+    } else if (r && r.ok) {
       const rows = r.plan.map(p => `<tr><td>${esc(posName(p.pos))}</td><td>${esc(p.card.name)}</td><td>${p.card.rating}</td><td>${p.chem}</td><td>${priceCell(p.card)}</td><td><button class="x" data-x="${esc(p.card.id)}" title="Don't use this card">exclude</button></td></tr>`).join("");
       res = `<h3>Solution</h3>
         <div class="stats"><div class="stat"><span class="mut small">Cost (sell value used${r.buyCoins ? " + buys" : ""})</span><b>${fmt(r.coins)}</b></div>${r.buyCoins ? `<div class="stat"><span class="mut small">Suggested buys: ${r.buys} card${r.buys === 1 ? "" : "s"}</span><b>${fmt(r.buyCoins)}</b></div>` : ""}<div class="stat"><span class="mut small">Squad rating</span><b>${r.check.rating}</b></div><div class="stat"><span class="mut small">Chemistry</span><b>${r.check.teamChem}</b></div><div class="stat"><span class="mut small">Result</span><b>${r.proven ? "Proven cheapest" : "Best found"}</b></div></div>
@@ -3812,7 +3896,7 @@ window.GallerySolver = (${solverSrc})(window);
         <div class="row" style="margin-top:12px"><span class="mut small">Placing replaces the players in this squad${r.buys ? ". Cards to buy go in as placeholders: buy them yourself" : ""}. It never buys or submits; you press Submit.</span><span class="sp"></span><button class="btn pri" data-a="fill" ${state.busy ? "disabled" : ""}>Place in squad</button></div>`;
     } else if (r && !r.ok) res = `<div class="note">${esc(r.reason || "No squad found.")}</div>`;
     wrap.innerHTML = `<div class="card">
-      <div class="row"><div><h2>${esc(ch.name || "SBC")}</h2><div class="mut small">Cheapest squad from your club${f.storage ? " and SBC storage" : ""}. Untradeable cards count as free; tradeable cards cost what you could sell them for.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
+      <div class="row"><div><h2>${esc(ch.name || "SBC")}</h2><div class="mut small">${wi ? `Cheapest cards to reach ${fmt(wi.target)} points${wi.done ? ` (${fmt(wi.done)} already submitted)` : ""}` : "Cheapest squad"} from your club${f.storage ? " and SBC storage" : ""}. Untradeable cards count as free; tradeable cards cost what you could sell them for.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       ${slotErr ? `<div class="note">${esc(slotErr)}</div>` : ""}
       ${slots.length && slots.some(s => !s.brick && s.pos == null) ? `<div class="note">Couldn't read this formation's positions, so chemistry can't be worked out yet.</div>` : ""}
       <h3>Requirements</h3><div class="reqs">${reqs || '<span class="mut">None</span>'}</div>
@@ -3827,7 +3911,7 @@ window.GallerySolver = (${solverSrc})(window);
         <label><input type="checkbox" data-f="buyIfNeeded" ${f.buyIfNeeded ? "checked" : ""}> Suggest cards to buy if my club can't do it</label>
         <label><input type="checkbox" data-f="buyAlways" ${f.buyAlways ? "checked" : ""}> Also suggest cards to buy when that's cheaper than using my cards</label>
         <label><input type="checkbox" data-f="liveCheck" ${f.liveCheck ? "checked" : ""}> Check prices on the market (3+ listed)</label>
-        <label>Search for <input type="number" data-f="seconds" value="${f.seconds}" min="3" max="60"> seconds</label>
+        ${wi ? "" : `<label>Search for <input type="number" data-f="seconds" value="${f.seconds}" min="3" max="60"> seconds</label>`}
         ${f.excluded.length ? `<label>${f.excluded.length} excluded card${f.excluded.length === 1 ? "" : "s"} <button class="x" data-a="unexclude">clear</button></label>` : ""}
       </div>
       <div class="row" style="margin-top:14px"><span class="mut small">${esc(state.msg)}</span><span class="sp"></span><button class="btn pri" data-a="solve" ${state.busy ? "disabled" : ""}>${state.busy ? "Solving…" : "Solve"}</button></div>
@@ -3852,15 +3936,108 @@ window.GallerySolver = (${solverSrc})(window);
   }
   const say = m => { state.msg = m; draw(); };
 
+  // Checks the chosen tradeable cards on the market; if a price moves, solves again with it.
+  // ---------- Work Area SBCs ----------
+  function workInfo() {
+    const vm = work.getViewModel(), ch = vm.getChallenge();
+    const target = ch.scoreRequirement || 0, done = ch.submittedScore || 0;
+    let limit = 30; try { limit = vm.getSelectionLimit() || 30; } catch (_) {}
+    return { vm, ch, target, done, need: Math.max(0, target - done), limit };
+  }
+  async function solveWork(f) {
+    const { ch, need, limit } = workInfo();
+    const { reqs, skipped } = parseReqs(ch, 0);
+    const each = reqs.filter(q => q.type === "count" && q.op === "<=" && q.value === 0); // rules every card must meet
+    const other = reqs.filter(q => !each.includes(q));
+    const eligible = c => c.score > 0 && each.every(q => !q.match(c));
+    const cards = applyFilters(await gatherCards(f, say), f).filter(eligible);
+    const priced = await priceCards(cards, say);
+    const run = pool => { const pick = M.cover(pool, need); return pick ? { ok: true, cards: pick } : { ok: false, reason: "Your cards don't have enough points between them" }; };
+    const canBuy = !f.untradeableOnly;
+    let pool = cards, r = f.buyAlways && canBuy ? { ok: false } : run(pool), marketNote = "";
+    if (!r.ok && canBuy && (f.buyIfNeeded || f.buyAlways)) {
+      say(f.buyAlways ? "Looking at market prices\u2026" : "Your cards don't reach the target. Looking for cards to buy\u2026");
+      const m = await marketPool(f, cards, reqs, [], say);
+      if (m.error) marketNote = m.error; else { pool = cards.concat(m.cards); r = run(pool); }
+    }
+    const lc = f.liveCheck && r.ok ? await checkLive(r, pool, run, x => x.cards) : { r, liveNote: "" };
+    r = lc.r;
+    if (!r.ok) {
+      r.reason = (r.reason || "No selection found") + (marketNote ? ". " + marketNote : "") + (skipped.length || other.length ? ". Some requirements aren't modelled; see the list." : "");
+      state.result = Object.assign(r, { kind: "work" }); state.msg = ""; return;
+    }
+    // Most points first, so the first submission makes the most progress.
+    const list = r.cards.slice().sort((a, b) => (a.buy - b.buy) || b.score - a.score);
+    const buys = list.filter(c => c.buy);
+    state.result = { ok: true, kind: "work", cards: list, need, limit, proven: true,
+      coins: list.reduce((t, c) => t + c.coins, 0), points: list.reduce((t, c) => t + c.score, 0),
+      buys: buys.length, buyCoins: buys.reduce((t, c) => t + c.coins, 0), liveNote: lc.liveNote,
+      checked: list.filter(c => c.live).length, estimated: list.filter(c => c.estimated && !c.live).length,
+      unmodelled: skipped.length + other.length };
+    state.msg = `Done. ${cards.length} eligible cards checked.`;
+    if (priced.source !== "futnext" && cards.some(c => c.tradeable)) state.msg += " Prices are rough estimates: install FUTNEXT for real prices.";
+  }
+  // Selects the first submission's cards in the Work Area (as tapping them would). Never submits.
+  function fillWork(list, limit) {
+    const { vm } = workInfo();
+    const tabs = vm._tabStates && vm._tabStates.keys ? [...vm._tabStates.keys()] : [];
+    const storageTab = tabs.find(k => /stor/i.test(k)) || "storage", clubTab = tabs.find(k => /club/i.test(k)) || "club";
+    vm.clearSelection();
+    let n = 0;
+    for (const c of list) {
+      if (c.buy || n >= limit) continue;
+      const it = c.item;
+      vm._itemEntityMap.set(it.id, it); vm._itemScoreMap.set(it.id, c.score); vm._itemTabMap.set(it.id, c.storage ? storageTab : clubTab);
+      if (vm.selectItem(it)) n++;
+    }
+    try { vm._recalculateSelectedScore(); } catch (_) {}
+    for (const fn of ["_refreshSelectionControls", "_updateProgressBar", "_refreshCurrentPage"]) { try { work[fn](); } catch (_) {} }
+    let points = null; try { points = vm.getSelectedScore(); } catch (_) {}
+    return { n, points };
+  }
+
+  async function checkLive(r, pool, run, picked) {
+    let liveNote = "";
+    try {
+      for (let round = 0; round < 6 && r.ok; round++) {
+        const todo = picked(r).filter(c => c.tradeable && c.coins > 0 && !c.live);
+        if (!todo.length) break;
+        let changed = false;
+        for (let i = 0; i < todo.length; i++) {
+          const c = todo[i];
+          say(`Checking the market: ${c.name} (${i + 1} of ${todo.length}, ${searches} searches so far)\u2026`);
+          const lp = await livePrice(c.definitionId, c.coins);
+          c.live = true; c.ref = c.coins;
+          if (lp.price == null) {
+            if (c.buy) { c.gone = true; changed = true; } // fewer than 3 for sale: don't plan on buying it
+            else c.thin = lp.cap; // your card: keep it, but say the market is thin
+            continue;
+          }
+          if (lp.price !== c.coins) { c.coins = lp.price; c.cost = costOf(c); changed = true; }
+        }
+        if (!changed) break;
+        pool = pool.filter(c => !c.gone);
+        say("Prices moved. Solving again\u2026");
+        r = await run(pool);
+      }
+    } catch (e) {
+      if (!e.market) throw e;
+      liveNote = e.message + ", so some prices weren't checked. Try again in a few minutes.";
+    }
+    return { r, pool, liveNote };
+  }
+
   async function solveNow() {
     if (state.busy || !current) return;
     const ch = current, f = loadF();
     state.busy = true; state.result = null; state.check = null; draw();
     try {
+      if (work) { await solveWork(f); state.busy = false; draw(); return; }
       const allSlots = readSlots(ch);
-      const slots = allSlots.filter(s => !s.brick);
+      let slots = allSlots.filter(s => !s.brick);
       if (slots.some(s => s.pos == null)) throw new Error("Couldn't read this formation's positions.");
-      const { reqs, skipped } = parseReqs(ch, slots.length);
+      const { reqs, skipped, playerCount } = parseReqs(ch, slots.length);
+      if (playerCount && playerCount < slots.length) slots = slots.slice(0, playerCount); // only as many players as it asks for
       const cards = applyFilters(await gatherCards(f, say), f);
       const priced = await priceCards(cards, say);
       say(`Searching ${cards.length} cards…`);
@@ -3880,36 +4057,9 @@ window.GallerySolver = (${solverSrc})(window);
         if (m.error) marketNote = m.error;
         else { say(`Searching ${cards.length} of your cards and ${m.cards.length} to buy…`); pool = cards.concat(m.cards); r = await run(pool); }
       }
-      // Check the chosen tradeable cards on the market; if a price moves, solve again with it.
-      let liveNote = "";
-      if (r.ok && f.liveCheck) {
-        try {
-          for (let round = 0; round < 6 && r.ok; round++) {
-            const todo = r.squad.map(q => q.card).filter(c => c.tradeable && c.coins > 0 && !c.live);
-            if (!todo.length) break;
-            let changed = false;
-            for (let i = 0; i < todo.length; i++) {
-              const c = todo[i];
-              say(`Checking the market: ${c.name} (${i + 1} of ${todo.length}, ${searches} searches so far)…`);
-              const lp = await livePrice(c.definitionId, c.coins);
-              c.live = true; c.ref = c.coins;
-              if (lp.price == null) {
-                if (c.buy) { c.gone = true; changed = true; } // fewer than 3 for sale: don't plan on buying it
-                else c.thin = lp.cap; // your card: keep it, but say the market is thin
-                continue;
-              }
-              if (lp.price !== c.coins) { c.coins = lp.price; c.cost = c.coins + Math.max(0, c.rating - 45) * 0.01; changed = true; }
-            }
-            if (!changed) break;
-            pool = pool.filter(c => !c.gone);
-            say(`Prices moved. Solving again…`);
-            r = await run(pool);
-          }
-        } catch (e) {
-          if (!e.market) throw e;
-          liveNote = e.message + ", so some prices weren't checked. Try again in a few minutes.";
-        }
-      }
+      const lc = f.liveCheck && r.ok ? await checkLive(r, pool, run, x => x.squad.map(q => q.card)) : { r, pool, liveNote: "" };
+      r = lc.r; pool = lc.pool;
+      const liveNote = lc.liveNote;
       if (r.ok) {
         r.coins = r.squad.reduce((t, q) => t + q.card.coins, 0);
         r.liveNote = liveNote;
@@ -3936,6 +4086,15 @@ window.GallerySolver = (${solverSrc})(window);
   }
   async function placeNow() {
     if (!state.result || !state.result.ok || !current) return;
+    if (state.result.kind === "work") {
+      try {
+        const r = state.result, done = fillWork(r.cards, r.limit), batches = Math.ceil(r.cards.filter(c => !c.buy).length / r.limit);
+        state.msg = `Selected ${done.n} card${done.n === 1 ? "" : "s"}${done.points != null ? ` (${fmt(done.points)} points)` : ""} in the Work Area.` +
+          (batches > 1 ? ` That's submission 1 of ${batches}: submit it, then press Solve again for the next.` : " Review and submit when you're happy.") +
+          (r.buys ? ` Buy the ${r.buys} suggested card${r.buys === 1 ? "" : "s"} yourself first.` : "");
+      } catch (e) { state.msg = "Couldn't select the cards: " + (e.message || e); }
+      draw(); return;
+    }
     state.busy = true; say("Placing the squad…");
     try {
       state.check = await fillSquad(current, state.result.plan);
