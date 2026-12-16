@@ -3799,7 +3799,7 @@ window.GallerySolver = (${solverSrc})(window);
     sq.setPlayers(items, true);
     await A().observe(svc().SBC.saveChallenge(ch));
     let loaded = null;
-    try { const r = await A().observe(svc().SBC.sbcDAO.loadChallenge(ch.id, ch.isInProgress ? ch.isInProgress() : true)); loaded = r && r.data && r.data.squad; } catch (_) {}
+    try { const r = await A().observe(svc().SBC.sbcDAO.loadChallenge(ch.id, ch.isInProgress ? ch.isInProgress() : true)); loaded = r && ((r.data && r.data.squad) || (r.response && r.response.squad)); } catch (_) {} // EA answers in response.squad
     if (loaded && loaded.getPlayers) sq.setPlayers(loaded.getPlayers().map(p => (p && (p.getItem ? p.getItem() : p.item)) || null), true);
     try { ch.onDataChange && ch.onDataChange.notify({ squad: sq }); } catch (_) {}
     // EA's own check of each requirement
