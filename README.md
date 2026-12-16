@@ -29,6 +29,15 @@ javascript:(function(){if(window.__gxOpen){window.__gxOpen();return}if(!/ultimat
 
 Tap the bookmark again each time you open the Web App. The phone keeps its own card history, so press **Sync** the first time. To move first-owner marks between your phone and computer, see below.
 
+### Automatically, like the extension (recommended)
+
+A userscript loads the optimizer every time you open the Web App in your phone's browser, with no bookmark to tap. It updates itself from this repository like the extension does.
+
+- **iPhone:** install the free **Userscripts** app from the App Store, then turn it on in Settings > Apps > Safari > Extensions (allow it on www.ea.com). In Safari, open https://raw.githubusercontent.com/MMusa39/fc27-gallery-optimizer/main/dist/fc27-optimizer.user.js, tap the Userscripts icon in the address bar, and choose to install/save the script.
+- **Android:** install **Firefox**, add the **Tampermonkey** add-on, then open the same link and tap Install.
+
+Then open the Web App in that browser and log in: the Gallery and SBC SOLVER buttons appear. Without the FUTNEXT extension (phone browsers don't have it), SBC prices are rough estimates; untradeable-only solves aren't affected.
+
 ## Use
 
 Open the Web App and click the **GALLERY** button in the bottom-right corner. A full-screen Gallery opens, styled like the game's:

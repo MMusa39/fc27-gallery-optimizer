@@ -28,4 +28,32 @@ fs.writeFileSync(path.join(root, "dist/gx.js"), out);
 const URL = "https://raw.githubusercontent.com/MMusa39/fc27-gallery-optimizer/main/dist/gx.js";
 const bm = `javascript:(function(){if(window.__gxOpen){window.__gxOpen();return}if(!/ultimate-team\\/web-app/.test(location.href)){alert('Open the FC 27 Web App first, then tap this bookmark.');return}fetch('${URL}?t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}).then(function(t){var s=document.createElement('script');s.textContent=t;document.documentElement.appendChild(s)}).catch(function(e){alert('Gallery Optimizer could not load: '+e.message)})})();`;
 fs.writeFileSync(path.join(root, "dist/bookmarklet.txt"), bm + "\n");
+// A userscript for phone browsers (Userscripts in iPhone Safari, Tampermonkey in Android Firefox): loads the
+// same build from GitHub each time the Web App opens, like the extension does. Install it from its raw URL.
+const userscript = `// ==UserScript==
+// @name         FC 27 Gallery Optimizer
+// @namespace    https://github.com/MMusa39/fc27-gallery-optimizer
+// @version      ${manifest.version}
+// @description  Gallery optimizer and SBC solver for the FC 27 Web App. Loads the latest build from GitHub.
+// @match        https://www.ea.com/*ea-sports-fc/ultimate-team/web-app/*
+// @run-at       document-start
+// @inject-into  page
+// @grant        none
+// @downloadURL  https://raw.githubusercontent.com/MMusa39/fc27-gallery-optimizer/main/dist/fc27-optimizer.user.js
+// @updateURL    https://raw.githubusercontent.com/MMusa39/fc27-gallery-optimizer/main/dist/fc27-optimizer.user.js
+// ==/UserScript==
+(function () {
+  if (window.__gxLoaded || window.__gxUserscript) return;
+  window.__gxUserscript = true;
+  window.__gxNoAutoOpen = true; // show the Gallery button; don't open the Gallery on every load
+  fetch("${URL}?t=" + Date.now(), { cache: "no-store" })
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+    .then(function (t) {
+      var add = function () { var s = document.createElement("script"); s.textContent = t; (document.head || document.documentElement).appendChild(s); };
+      if (document.documentElement) add(); else document.addEventListener("DOMContentLoaded", add);
+    })
+    .catch(function (e) { console.warn("[gx] Gallery Optimizer could not load:", e); });
+})();
+`;
+fs.writeFileSync(path.join(root, "dist/fc27-optimizer.user.js"), userscript);
 console.log(`dist/gx.js ${out.length} bytes from ${files.length} files; bookmark ${bm.length} chars`);

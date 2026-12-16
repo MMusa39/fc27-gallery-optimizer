@@ -528,6 +528,19 @@ with sync_playwright() as p:
     assert ph.evaluate("document.querySelectorAll('#gx-host').length") == 1
     print("ok  phone bookmark: loads the optimizer into the Web App, opens the Gallery, syncs; second tap reopens")
 
+    # Phone userscript (Userscripts in Safari / Tampermonkey): runs as the page starts and loads the build itself.
+    us = phone.new_page()
+    us.on("pageerror", lambda e: errors.append("userscript: " + str(e)))
+    us.route("https://www.ea.com/**", bare_route)
+    us.add_init_script(script=(ROOT / "dist" / "fc27-optimizer.user.js").read_text())
+    us.goto(BASE + "?nofutnext=1")
+    us.locator("#gx-host").wait_for(state="attached", timeout=15000)
+    us.wait_for_timeout(1200)
+    assert us.evaluate("!!window.GallerySBC && !!window.GalleryViewer") and us.evaluate("document.querySelectorAll('#gx-host').length") == 1
+    assert not us.evaluate("document.querySelector('#gx-host').shadowRoot.querySelector('.ov').classList.contains('open')")  # waits for a tap
+    us.close()
+    print("ok  phone userscript: loads the optimizer from GitHub when the Web App opens (Gallery and SBC solver), without popping the Gallery open")
+
     pv.locator("button[data-go=cards]").click()
     pv.locator("button[data-act=addcode]").click()
     pv.locator("#gx-paste").fill("hello")
