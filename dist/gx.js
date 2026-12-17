@@ -3683,10 +3683,45 @@ window.GallerySolver = (${solverSrc})(window);
   // A tiny extra for higher-rated cards keeps valuable untradeables for later when cheaper ones do.
   // Coins decide. Between equally priced cards (above all free untradeables), a small extra of 0.5% of
   // what EA values the card at keeps the more valuable ones for later.
-  const roughValue = r => (r < 75 ? 300 : r < 80 ? 500 : r < 83 ? 900 : Math.round(Math.pow(r - 81, 2.6) * 400 + 600));
-  const costOf = c => c.coins + 0.005 * (c.value > 0 ? c.value : roughValue(c.rating));
+  const roughValue = r => (r < 65 ? 150 + r : r < 75 ? 200 + (r - 65) * 10 : r < 80 ? 500 : r < 83 ? 900 : Math.round(Math.pow(r - 81, 2.6) * 400 + 600));
+  // What using a card gives up: the fodder price of its rating (cheapest common card of that rating on the
+  // market), even for untradeables, never less for a higher rating; special cards at least EA's own value.
+  // Coins decide; this only chooses between equally priced cards (above all your free untradeables), and a
+  // lower rating wins a tie, so cheap fodder goes first and better cards are kept.
+  let fodderV = {};
+  const valueOf = c => {
+    const base = fodderV[c.rating] > 0 ? fodderV[c.rating] : roughValue(c.rating);
+    return (c.rareflag > 1 && c.value > base ? c.value : base) + c.rating * 0.01;
+  };
+  const costOf = c => c.coins + 0.005 * valueOf(c);
+  const FODDER_KEY = "gx-fodder-v1", FODDER_TTL = 60 * 60e3;
+  async function loadFodder(ratings, say) {
+    const api = A();
+    let cache = {};
+    try { cache = JSON.parse(localStorage.getItem(FODDER_KEY) || "{}"); } catch (_) {}
+    const plat = platformKey();
+    if (cache.plat !== plat || Date.now() - (cache.at || 0) > FODDER_TTL) cache = { plat, at: Date.now(), p: {} };
+    const want = [...new Set(ratings)].filter(r => !(r in cache.p));
+    if (want.length && api.marketCards && await api.futnextHere()) {
+      const market = (await api.marketCards()).filter(c => c.rareflag <= 1);
+      const ask = [];
+      for (const r of want) ask.push(...market.filter(c => c.rating === r).slice(0, 12));
+      if (ask.length) {
+        const pr = await api.getPrices(ask.map(c => String(c.id)), (d, n) => say(`Getting fodder prices from FUTNEXT: ${d} of ${n}\u2026`));
+        for (const c of ask) { const v = pr.prices[c.id]; if (v > 0 && !(cache.p[c.rating] <= v)) cache.p[c.rating] = v; }
+      }
+      for (const r of want) if (!(r in cache.p)) cache.p[r] = 0; // none priced: use the estimate
+      try { localStorage.setItem(FODDER_KEY, JSON.stringify(cache)); } catch (_) {}
+    }
+    // Never cheaper for a higher rating.
+    const out = {};
+    let run = 0;
+    for (let r = 40; r <= 99; r++) { const v = cache.p[r] > 0 ? cache.p[r] : 0; run = Math.max(run, v); if (run) out[r] = run; }
+    fodderV = out;
+  }
   async function priceCards(cards, say) {
     const api = A();
+    try { await loadFodder(cards.map(c => c.rating), say); } catch (_) {}
     const trade = cards.filter(c => c.tradeable);
     let prices = {}, source = "none";
     if (trade.length && api.futnextHere && await api.futnextHere()) {

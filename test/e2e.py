@@ -159,7 +159,8 @@ SBC_MOCK = """() => {
   window.__clubIds = [];
   S.Club.search = c => { const o = search(c); return { observe(scope, cb) { o.observe(scope, (x, r) => {
       (r.response.items || []).forEach(it => { it.isTradeable = () => it.id % 3 !== 0; it.getTier = () => it.rating >= 75 ? 3 : it.rating >= 65 ? 2 : 1;
-        it.databaseId = it.definitionId; it.possiblePositions = [it.preferredPosition]; window.__clubIds.push(String(it.id)); });
+        it.databaseId = it.definitionId; it.possiblePositions = [it.preferredPosition]; window.__clubIds.push(String(it.id));
+        (window.__clubItems = window.__clubItems || {})[it.id] = { rating: it.rating, tradeable: it.id % 3 !== 0, rareflag: it.rareflag }; });
       cb(x, r); }); } }; };
   S.Item.searchStorageItems = () => obs({ success: true, response: { items: [], retrievedAll: true } });
   // Transfer market: listings by card; prices above maxBuy are filtered out like EA does.
@@ -779,6 +780,28 @@ with sync_playwright() as p:
             xp.evaluate("window.__ov.destroyGeneratedElements()")
             fab.wait_for(state="hidden", timeout=3000)
             print("ok  SBC solver on a phone layout: the button follows the squad view alone, stays while the requirements panel opens and closes, and goes when you leave")
+            # Daily Gold Upgrade-style brick challenge: 5 silvers + 5 bronzes, one slot blocked. With free
+            # untradeables everywhere, it must use the lowest-rated ones (cheapest fodder), keeping better cards.
+            xp.evaluate("""() => {
+              window.__ch.squad.slots[0].isBrick = () => true;
+              const q = (count, tier, text) => ({ scope: 0, count, kvPairs: { _collection: { 17: [tier] } }, buildString: () => text });
+              window.__ch.eligibilityRequirements = [q(5, 2, 'Silver: Min. 5 Players'), q(5, 1, 'Bronze: Min. 5 Players')];
+              const f = JSON.parse(localStorage.getItem('gx-sbc-filters-v1') || '{}');
+              Object.assign(f, { untradeableOnly: true, minRating: 40, maxRating: 99, specials: false, buyIfNeeded: false, excluded: [] });
+              localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f));
+              window.__ov.updateChallenge(window.__ch);
+            }""")
+            fab.wait_for(state="visible", timeout=3000)
+            fab.click()
+            sb.locator("button[data-a=solve]").click()
+            sb.locator("text=Solution").wait_for(timeout=60000)
+            got = [int(sb.locator("table tr").nth(i).locator("td").nth(2).inner_text()) for i in range(1, sb.locator("table tr").count())]
+            pool = xp.evaluate("Object.values(window.__clubItems).filter(c => !c.tradeable && c.rareflag <= 1).map(c => c.rating)")
+            tier = lambda r: 3 if r >= 75 else 2 if r >= 65 else 1
+            want = sorted(r for r in pool if tier(r) == 2)[:5] + sorted(r for r in pool if tier(r) == 1)[:5]
+            assert len(got) == 10 and sorted(got) == sorted(want), (sorted(got), sorted(want))
+            sb.locator("button[data-a=close]").click()
+            print(f"ok  SBC solver, brick challenge (5 silver + 5 bronze): uses the lowest-rated free cards {sorted(got)}, keeping better ones")
         ext.close()
 
 if errors:
