@@ -189,6 +189,10 @@ SBC_MOCK = """() => {
   window.UTSBCSquadDetailPanelView = function () {};
   UTSBCSquadDetailPanelView.prototype.render = function () {};
   UTSBCSquadDetailPanelView.prototype.destroyGeneratedElements = function () {};
+  // The squad view: the only SBC squad view on a phone (the requirements panel opens on tap).
+  window.UTSBCSquadOverviewView = function () {};
+  UTSBCSquadOverviewView.prototype.updateChallenge = function () {};
+  UTSBCSquadOverviewView.prototype.destroyGeneratedElements = function () {};
 }"""
 
 BASE = "https://www.ea.com/ea-sports-fc/ultimate-team/web-app/"
@@ -655,7 +659,7 @@ with sync_playwright() as p:
             xp.evaluate("document.querySelector('#gx-host').shadowRoot.querySelector('.ov').style.display='none'")  # close the Gallery
             xp.evaluate(SBC_MOCK)
             xp.wait_for_timeout(1600)  # the solver hooks the SBC panel within a second
-            xp.evaluate("new UTSBCSquadDetailPanelView().render(window.__ch)")
+            xp.evaluate("window.__p1 = new UTSBCSquadDetailPanelView(); window.__p1.render(window.__ch)")
             sb = xp.locator("#gx-sbc-host")
             sb.locator(".fab:not([hidden])").wait_for()
             sb.locator(".fab").click()
@@ -760,6 +764,21 @@ with sync_playwright() as p:
             sb.locator("text=Your mix").wait_for(timeout=30000)
             mix = sb.locator(".card").inner_text()
             print(f"ok  SBC solver, rating combinations: {len(rows)} mixes ranked by fodder value even when the cards are untradeable, beaten mixes dropped ({rows[0].split(' |')[0]} first, then {rows[1].split(' |')[0]}); picking one fills in the cards")
+            # Phone layout: only the squad view shows the challenge; the button must follow it, and survive
+            # the requirements panel opening and closing on top.
+            xp.evaluate("window.__wa.viewWillDisappear(); window.__p1.destroyGeneratedElements()")
+            fab = sb.locator(".fab")
+            assert fab.is_hidden()
+            xp.evaluate("window.__ov = new UTSBCSquadOverviewView(); window.__ov.updateChallenge(window.__ch)")
+            fab.wait_for(state="visible", timeout=3000)
+            xp.evaluate("const p = new UTSBCSquadDetailPanelView(); p.render(window.__ch); p.destroyGeneratedElements()")
+            assert fab.is_visible()
+            fab.click()
+            assert "Paris" in sb.locator(".card").inner_text() or "Nation 999" in sb.locator(".card").inner_text()
+            sb.locator("button[data-a=close]").click()
+            xp.evaluate("window.__ov.destroyGeneratedElements()")
+            fab.wait_for(state="hidden", timeout=3000)
+            print("ok  SBC solver on a phone layout: the button follows the squad view alone, stays while the requirements panel opens and closes, and goes when you leave")
         ext.close()
 
 if errors:

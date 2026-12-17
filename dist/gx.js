@@ -3492,15 +3492,31 @@ window.GallerySolver = (${solverSrc})(window);
 
   // ---------- the open challenge ----------
   let current = null;
-  function hookPanel() {
-    const V = window.UTSBCSquadDetailPanelView;
-    if (!V || !V.prototype || V.prototype.__gxSbc) return !!(V && V.prototype && V.prototype.__gxSbc);
-    const render = V.prototype.render, destroy = V.prototype.destroyGeneratedElements;
-    V.prototype.render = function (ch) { try { if (ch && ch.eligibilityRequirements) { current = ch; work = null; showFab(true); } } catch (_) {} return render.apply(this, arguments); };
-    if (destroy) V.prototype.destroyGeneratedElements = function () { try { current = null; showFab(false); closePanel(); } catch (_) {} return destroy.apply(this, arguments); };
+  // A squad challenge is on screen while any of these views shows it: the requirements panel beside the
+  // squad (computer layout) or the squad view itself (the only one on a phone, where the panel opens only
+  // when you tap the requirements). The button stays until all of them are gone.
+  const live = new Set();
+  function showing(view, ch) {
+    if (!ch || !ch.eligibilityRequirements) return;
+    live.add(view); current = ch; work = null; showFab(true);
+  }
+  function gone(view) {
+    if (!live.delete(view)) return;
+    for (const v of live) { try { const el = v.getRootElement && v.getRootElement(); if (el && !el.isConnected) live.delete(v); } catch (_) {} } // removed without notice
+    if (live.size) return;
+    current = null; showFab(false); closePanel();
+  }
+  function hookView(name, method) {
+    const V = window[name];
+    if (!V || !V.prototype || !V.prototype[method]) return false;
+    if (V.prototype.__gxSbc) return true;
+    const show = V.prototype[method], destroy = V.prototype.destroyGeneratedElements;
+    V.prototype[method] = function (ch) { try { showing(this, ch); } catch (_) {} return show.apply(this, arguments); };
+    if (destroy) V.prototype.destroyGeneratedElements = function () { try { gone(this); } catch (_) {} return destroy.apply(this, arguments); };
     V.prototype.__gxSbc = true;
     return true;
   }
+  const hookPanel = () => hookView("UTSBCSquadDetailPanelView", "render") & hookView("UTSBCSquadOverviewView", "updateChallenge");
   // Work Area SBCs (FC 27 "one-click" challenges: add cards until their points reach a target).
   let work = null; // the Work Area screen's controller while it's open
   function hookWork() {
