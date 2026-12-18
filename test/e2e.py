@@ -935,6 +935,7 @@ with sync_playwright() as p:
             assert [b[1] for b in cb] == [300, 350, 400], (cb, clog[:10])
             assert any("trying 350" in l for l in clog) and any("removing it from your targets" in l for l in clog) and 99001 in xp.evaluate("window.__untargeted"), clog[:10]
             assert "all your bids have finished" in clog[0], clog[:3]
+            assert sum("Checked targets:" in l for l in clog) >= 2 and any("outbid on 1 (bid again on 1)" in l for l in clog), clog[:12]
             print("ok  auto-bid, cycle mode: bid halfway (300), refused in a race so tried 350, outbid at 350 so bid 400, past the 400 max so removed it, then stopped")
 
             # Filters: a rarity alone (every TOTW), and a rating + rarity (87 TOTW only).

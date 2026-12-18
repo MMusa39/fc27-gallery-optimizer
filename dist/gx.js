@@ -4617,12 +4617,14 @@ window.GallerySolver = (${solverSrc})(window);
     run.lastCheck = Date.now();
     const items = await readTargets();
     const drop = [], keep = [];
+    let outbid = 0, again = 0;
     for (const it of items) {
       const a = auction(it);
       if (!a || run.stopped || !run.mine.has(a.tradeId) || !(is(a, "isActiveTrade") && is(a, "isOutbid"))) { keep.push(it); continue; }
+      outbid++;
       const next = nextBid(a) > run.amount ? nextBid(a) : cycleBid(a);
       if (a.expires > 0 && next <= run.amount && !(a.buyNowPrice > 0 && a.buyNowPrice <= next) && !capped(s, next)) {
-        await placeBid(it, a, next, true);
+        if (await placeBid(it, a, next, true)) again++;
         keep.push(it);
       } else if (next > run.amount) {
         log(`Outbid past your ${fmt(run.amount)} max on ${cardName(it)}; removing it from your targets.`);
@@ -4636,15 +4638,19 @@ window.GallerySolver = (${solverSrc})(window);
     }
     count(keep);
     run.have = keep.length;
+    run.checks = (run.checks || 0) + 1;
+    log(`Checked targets: winning ${run.winning}${outbid ? `, outbid on ${outbid} (bid again on ${again}${drop.length ? `, ${drop.length} past your max removed` : ""})` : ", none outbid"}.`);
     return keep;
   }
+  // Cycle mode: run the check if it's due (about every 15 s), wherever the bidder is.
+  async function checkIfDue(s) { if (cycling() && Date.now() - run.lastCheck > 15000) await recheck(s); }
 
   // One pass over the cards ending soonest: bids on every fitting one until targets are full.
   // Returns true if it placed any bid.
   async function bidPass(s) {
     let bid = false;
     for (let k = 0; k < run.players.length && !run.stopped && run.have < run.limit; k++) {
-      if (cycling() && Date.now() - run.lastCheck > 15000) await recheck(s); // keep up with outbids
+      await checkIfDue(s); // keep up with outbids
       const p = run.players[run.pi];
       run.pi = (run.pi + 1) % run.players.length;
       if (await bidPlayer(s, p)) bid = true;
@@ -4654,6 +4660,7 @@ window.GallerySolver = (${solverSrc})(window);
   async function bidPlayer(s, player) {
     let page = 1, bid = false;
     while (!run.stopped && page <= 5) {
+      await checkIfDue(s);
       if (run.searches >= MAX_SEARCHES) throw stop(`Stopped after ${MAX_SEARCHES} searches to stay well under EA's limits. Start again later if you like.`);
       await sleep(gap(2500, 4500));
       if (run.stopped) break;
@@ -4698,6 +4705,8 @@ window.GallerySolver = (${solverSrc})(window);
         if (a.buyNowPrice > 0 && a.buyNowPrice <= run.amount) continue; // that would be a Buy Now: never
         if (run.have >= run.limit) return bid;
         if (capped(s)) return bid;
+        await checkIfDue(s);
+        if (run.stopped || run.have >= run.limit) return bid;
         run.seen.add(a.tradeId);
         if (await placeBid(it, a, cycling() ? cycleBid(a) : run.amount, false)) bid = true;
         if (run.have >= run.limit) return bid;
