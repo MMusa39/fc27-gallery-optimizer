@@ -106,12 +106,12 @@ The exact optimiser is [GLPK](https://www.gnu.org/software/glpk/) (WebAssembly b
 
 ## Auto-bid
 
-On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an **AUTO-BID** button appears. Choose a rating and/or rarity, your **max bid**, how soon the cards must end (e.g. within 5 minutes) and, optionally, a spend limit, then press **Start**.
+On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an **AUTO-BID** button appears. Choose a rating, quality and/or rarity, your **bid**, how soon the cards must end (e.g. within 5 minutes) and, optionally, a spend limit, then press **Start**.
 
-- **It bids the least EA accepts:** the starting price on a card with no bids, or one step over the current bid. So it often wins cards for less than your max.
-- **Outbid? It bids again.** About every 15 seconds it checks your Transfer Targets; on any card it bid on and has been outbid on, it bids the next step, as long as that's within your max. Once a card goes past your max, it removes it from your targets.
-- **Lost races:** if EA turns a bid down because someone bid in the meantime, it reads the card's current price and tries the next valid amount, until the bid goes through or the next amount would pass your max.
-- It skips cards whose Buy Now is at or below your max (it never uses Buy Now) and cards you're already winning, and fills your Transfer Targets (50). Without "Run for", it stops once targets are full and all its bids have finished. Press **Stop** at any time.
+- It bids **exactly your amount** on each fitting card where that's a valid bid (no bids yet and a starting price at or below it, or a current bid it beats), ending soonest first, until your Transfer Targets are full (50). It doesn't re-bid when outbid.
+- It skips cards whose Buy Now is at or below your bid (it never uses Buy Now) and cards you're already winning.
+- **Run for 0:** it stops when your targets are full.
+- **Run for N minutes:** when your targets are full, it deals with whatever has finished straight away (clears expired cards, sends won cards to your club, transfer list or unassigned) and carries on bidding into the space; if nothing has finished yet, it looks again every 15-20 seconds. When the time is up it places no new bids, waits for its last ones to finish, tidies up, and stops. A spend limit caps coins won plus coins held in bids.
 
 **Filters.** Rating, quality (bronze, silver, gold) and rarity, in any mix that narrows things down (not all three left open):
 - **Rating** (Rarity: Regular or Any): the regular cards of that rating, as below.
@@ -121,8 +121,6 @@ On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an 
 In FC 27 every regular card has the same rarity code, so "rare" and "common" can't be told apart; bronze, silver and gold are EA's separate quality filter. The rarity list uses EA's own names (Team of the Week, Thunderstruck, Future Stars...).
 
 **How it finds the rating.** EA's search ignores its rating filter, and a search for a list of cards only searches the first one. So it works like FUTNEXT's rating search: it takes the regular cards of that rating from EA's own player list (players.json; Icons and Heroes left out), keeps the cheapest few by FUTNEXT price (up to 8, those worth at most about 1.6x your bid), and searches them one player per search, in rotation, soonest-ending first. Each search finds that player's cards whether or not anyone has bid on them. If even the cheapest player of that rating costs far more than your bid, it says so instead of searching.
-
-**Run for N minutes** (timed mode): it keeps going for the time you set. Every 20-30 seconds it checks your Transfer Targets, clears cards you've been outbid on or lost, sends won cards to your club (duplicates to the transfer list), the transfer list or unassigned (if a pile is full, the next one), and bids again while there's room. When the time is up it places no new bids, waits for its last ones to finish, tidies up, and stops. A spend limit caps coins won plus coins held in bids.
 
 EA doesn't allow automated trading and watches for it. It paces itself (2-4 s between searches, 1-2 s between bids), stops at the first captcha, coins or permission error, and stops after 400 searches. Bids hold your coins until you're outbid.
 
