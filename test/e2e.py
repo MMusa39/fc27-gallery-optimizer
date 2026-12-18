@@ -897,6 +897,46 @@ with sync_playwright() as p:
             assert xp.evaluate("window.__watch.length") == 0                                  # everything tidied at the end
             bh.locator("button[data-a=close]").click()
             print(f"ok  auto-bid, timed: {len(bids2)} bids of 400; when targets filled, cleared {len(untargeted)} expired cards, sent {len(moved)} won cards on (duplicates to the transfer list); stopped after its last bids finished")
+            # Cycle mode, halfway bids: starts 200, max 400, so it bids 300; refused (someone bid 250 meanwhile), halfway
+            # from 250 rounds to 300 again, so it goes a step above, 350; outbid at 350, halfway is 375 -> 400 (the least
+            # EA accepts); outbid at 400 (past the max), it removes the card; targets having filled, it then stops.
+            xp.evaluate("""() => {
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              const card = { id: 8801, definitionId: 880, rating: 82, rareflag: 0, _auction: { tradeId: 99001, expires: 200, currentBid: 0, startingBid: 200, buyNowPrice: 2000, bidState: 'none' } };
+              window.__market2 = [card];
+              window.__gxPlayers = [{ id: 880, r: 82, name: 'Cycle Test' }];
+              window.__keepMC2 = window.__gxApi.marketCards; window.__gxApi.marketCards = async () => [{ id: '880', defId: 880, rating: 82, rareflag: 0 }];
+              const A = x => ({ tradeId: x.tradeId, expires: x.expires, currentBid: x.currentBid, startingBid: 200, buyNowPrice: 2000, st: x.st,
+                isWon() { return this.st === 'won'; }, isOutbid() { return this.st === 'outbid'; }, isActiveTrade() { return this.st === 'active' || this.st === 'outbid'; },
+                isHighestBid() { return this.st === 'active'; }, isExpired() { return this.st === 'lost'; }, isClosedTrade() { return this.st === 'won' || this.st === 'lost'; } });
+              let w = null, step = 0, raced = false; window.__bids = []; window.__untargeted = [];
+              S.Item.bid = (it, amount) => {
+                window.__bids.push([99001, amount]);
+                if (!raced) { raced = true; return obs({ success: false, status: 461, error: { code: 461 } }); }
+                w = { tradeId: 99001, expires: 150, currentBid: amount, st: 'active' }; return obs({ success: true });
+              };
+              S.Item.refreshAuctions = items => { items[0]._auction = A({ tradeId: 99001, expires: 190, currentBid: 250, st: 'outbid' }); return obs({ success: true, data: { items: [] } }); };
+              S.Item.requestWatchedItems = () => {
+                if (w && w.st === 'active') { step++; w.st = 'outbid'; w.currentBid = step === 1 ? 350 : 400; }
+                return obs({ success: true, response: { items: w ? [{ id: 8801, definitionId: 880, rating: 82, isDuplicate: () => false, _auction: A(w) }] : [] } });
+              };
+              S.Item.untarget = items => { window.__untargeted.push(...items.map(i => i._auction.tradeId)); w = null; return obs({ success: true }); };
+              repositories.Item = { getPileSize: () => 1, isPileFull: () => false };
+              localStorage.setItem('gx-bid-v1', JSON.stringify({ mode: 'cycle', rating: 82, rarity: 0, ratingSet: true, amount: 400, maxMinutes: 5, maxCoins: 0, runMinutes: 0, sendTo: 'club' }));
+            }""")
+            bh.locator(".fab").click()
+            bh.locator("button[data-a=start]").click()
+            for _ in range(900):
+                if xp.evaluate("!!(window.__gxBid.state() && window.__gxBid.state().done)"): break
+                xp.wait_for_timeout(100)
+            bh.locator("button[data-a=close]").click()
+            xp.evaluate("() => { window.__gxApi.marketCards = window.__keepMC2; repositories.Item = { getPileSize: () => 50, isPileFull: () => false }; }")
+            cb, clog = xp.evaluate("window.__bids"), xp.evaluate("window.__gxBid.state().log")
+            assert [b[1] for b in cb] == [300, 350, 400], (cb, clog[:10])
+            assert any("trying 350" in l for l in clog) and any("removing it from your targets" in l for l in clog) and 99001 in xp.evaluate("window.__untargeted"), clog[:10]
+            assert "all your bids have finished" in clog[0], clog[:3]
+            print("ok  auto-bid, cycle mode: bid halfway (300), refused in a race so tried 350, outbid at 350 so bid 400, past the 400 max so removed it, then stopped")
+
             # Filters: a rarity alone (every TOTW), and a rating + rarity (87 TOTW only).
             def bid_run(settings):
                 xp.evaluate("(st) => { window.__watch = []; window.__bids = []; localStorage.setItem('gx-bid-v1', JSON.stringify(st)); }", settings)
