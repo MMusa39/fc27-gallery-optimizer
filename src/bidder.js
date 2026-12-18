@@ -253,7 +253,7 @@
       const b = await observe(svc().Item.bid(it, amt));
       const bc = errOf(b);
       if (b && b.success) {
-        run.mine.add(a.tradeId); run.held += amt;
+        run.mine.add(a.tradeId); run.held += amt; run.liveMine++; run.lastBidAt = Date.now();
         if (again) { run.rebids++; log(`Outbid on ${cardName(it)}: bid again, ${fmt(amt)}.`); }
         else { run.have++; run.bids++; log(`Bid ${fmt(amt)} on ${cardName(it)}, ${Math.max(0, Math.round(a.expires / 60))} min left. Targets ${run.have}/${run.limit}.`); }
         return true;
@@ -317,7 +317,11 @@
         if (run.stopped) break;
         const a = auction(it);
         if (!a) continue;
-        if (a.expires > s.maxMinutes * 60) { later = true; break; } // results come soonest-ending first
+        if (a.expires > s.maxMinutes * 60) { // results come soonest-ending first
+          later = true;
+          if (page === 1 && it === items[0] && !run.saidWindow) { run.saidWindow = true; log(`The soonest of these ends in ${Math.round(a.expires)} s, outside your ${s.maxMinutes}-minute window: cards with less time left have mostly gone past your max already. A longer "Ending within" (3\u20135 min) finds more.`); }
+          break;
+        }
         if (a.expires <= 0 || run.seen.has(a.tradeId) || (a.tradeState && a.tradeState !== "active")) continue;
         if (a.bidState === "highest" || is(a, "isHighestBid")) continue; // already ours
         if (s.rating && it.rating !== s.rating) continue;
@@ -371,14 +375,16 @@
         } else if (bidding && run.have < run.limit) {
           const placed = await bidPass(s);
           if (run.stopped) break;
-          if (!placed && run.have < run.limit && !run.saidNothing) { run.saidNothing = true; log("Nothing new to bid on right now; checking again shortly."); }
+          if (!placed && run.have < run.limit && !run.saidNothing) { run.saidNothing = true; log("Nothing new to bid on right now; still searching."); }
           if (placed) run.saidNothing = false;
         }
         // Done? Untimed: targets full (or spend limit) and every bid of this run has finished. Timed: time's up and the same.
         const noMore = !bidding || capped(s) || (!timed && run.have >= run.limit);
+        if (noMore && run.lastManage < (run.lastBidAt || 0)) run.have = (await manage(s)).length; // see the latest bids before deciding
         if (noMore && !run.liveMine) {
           throw stop(timed ? "Time's up: all bids have finished and your targets are tidied." : (capped(s) ? CAP_MSG(s) + " All bids have finished." : "Transfer Targets are full and all your bids have finished."));
         }
+        if (bidding && !capped(s) && run.have < run.limit) continue; // room for more: search again straight away (outbids are checked every ~15 s as it goes)
         if (noMore && !run.saidWait) { run.saidWait = true; log(`${timed && !bidding ? "Time's up: no new cards." : "No room for new cards."} Following your ${run.liveMine} live bid${run.liveMine === 1 ? "" : "s"} until they finish.`); }
         await sleep(gap(12000, 18000));
         if (!run.stopped) run.have = (await manage(s)).length;
