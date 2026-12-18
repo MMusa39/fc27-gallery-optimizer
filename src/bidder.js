@@ -59,26 +59,17 @@
     if (!r || !r.success) throw stop("Couldn't read your Transfer Targets" + (r && r.status ? ` (status ${r.status})` : ""));
     return itemsOf(r).length;
   }
-  // EA's search ignores its rating filter, but it does take a list of specific cards: so search for every
-  // card of your rating(s) by name (from the Gallery sync's list of all cards), a chunk at a time.
-  const CHUNK = 60;
-  async function cardIds(s) {
-    const api = A();
-    const all = api.marketCards ? await api.marketCards() : [];
-    const tierOf = r => (r >= 75 ? "gold" : r >= 65 ? "silver" : "bronze");
-    const ids = all.filter(c => c.rating >= s.minRating && c.rating <= s.maxRating && c.rareflag <= 1 &&
-      (s.level === "any" || tierOf(c.rating) === s.level) &&
-      (s.rarity === "any" || (s.rarity === "common" ? c.rareflag === 0 : c.rareflag === 1)))
-      .map(c => Number(c.defId || c.id));
-    const chunks = [];
-    for (let i = 0; i < ids.length; i += CHUNK) chunks.push(ids.slice(i, i + CHUNK));
-    return { ids, chunks, synced: all.length > 0 };
-  }
-  function criteria(ids, maxBid) {
+  // EA's search ignores its rating filter, and a list of cards only searches the first one. What it does
+  // honour is quality and price: so search gold (etc.) cards whose current bid (or starting price, with no bids) is between ~60% of your amount
+  // and just under it, with a Buy Now above it. At 86+ prices that's mostly the ratings you want; the rest
+  // are skipped here (it never bids on another rating). One search covers every player.
+  function criteria(s, amount) {
     const c = new UTSearchCriteriaDTO(); // eslint-disable-line no-undef
     c.type = "player";
-    c.defId = ids;
-    c.maxBid = maxBid;
+    if (s.level !== "any") c.level = s.level;
+    c.maxBid = stepBelow(amount);
+    c.minBid = Math.min(c.maxBid, validBid(amount * 0.6));
+    c.minBuy = amount + incAt(amount);
     return c;
   }
   const auction = it => { try { return it._auction || it.getAuctionData(); } catch (_) { return null; } };
@@ -151,23 +142,14 @@
 
   // One pass over the cards ending soonest: bids on every fitting one until targets are full.
   // Returns true if it placed any bid.
-  async function bidPass(s, limit) {
-    let bid = false;
-    for (let k = 0; k < run.chunks.length && !run.stopped && run.have < run.limit; k++) {
-      const chunk = run.chunks[(run.ci + k) % run.chunks.length];
-      if (await bidChunk(s, chunk)) bid = true;
-    }
-    run.ci = (run.ci + 1) % run.chunks.length;
-    return bid;
-  }
-  async function bidChunk(s, chunk) {
+  async function bidPass(s) {
     let page = 1, bid = false;
     while (!run.stopped && page <= 10) {
       if (run.searches >= MAX_SEARCHES) throw stop(`Stopped after ${MAX_SEARCHES} searches to stay well under EA's limits. Start again later if you like.`);
       await sleep(gap(2500, 4500));
       if (run.stopped) break;
       try { svc().Item.clearTransferMarketCache(); } catch (_) {}
-      const r = await observe(svc().Item.searchTransferMarket(criteria(chunk, stepBelow(run.amount)), page));
+      const r = await observe(svc().Item.searchTransferMarket(criteria(s, run.amount), page));
       run.searches++;
       const code = errOf(r);
       if (!r || !r.success) {
@@ -189,7 +171,6 @@
         if (it.rating < s.minRating || it.rating > s.maxRating) continue;
         if (nextBid(a) > run.amount) continue; // already above your amount
         if (a.buyNowPrice > 0 && a.buyNowPrice <= run.amount) continue; // that would be a Buy Now: never
-        if (!chunk.includes(it.definitionId)) continue;
         if (run.have >= run.limit) return bid;
         if (capped(s)) throw stop(CAP_MSG(s));
         run.seen.add(a.tradeId);
@@ -218,15 +199,11 @@
     const s = loadS();
     const timed = s.runMinutes > 0;
     run = { done: false, stopped: false, log: [], bids: 0, held: 0, spent: 0, won: 0, winning: 0, searches: 0, errors: 0, s, timed,
-      amount: validBid(s.amount), seen: new Set(), limit: targetsLimit(), have: 0, until: timed ? Date.now() + s.runMinutes * 60e3 : 0, ci: 0, chunks: [] };
+      amount: validBid(s.amount), seen: new Set(), limit: targetsLimit(), have: 0, until: timed ? Date.now() + s.runMinutes * 60e3 : 0 };
     draw();
     try {
       if (s.minRating > s.maxRating) throw stop("The rating range is back to front.");
-      const ids = await cardIds(s);
-      if (!ids.synced) throw stop("Open the Gallery and press Sync once first: auto-bid searches by the exact cards of your rating, and the sync is what lists them.");
-      if (!ids.ids.length) throw stop("No common or rare cards match that rating, quality and rarity.");
-      run.chunks = ids.chunks;
-      log(`Searching ${ids.ids.length} card${ids.ids.length === 1 ? "" : "s"} of that rating (${ids.chunks.length} search${ids.chunks.length === 1 ? "" : "es"} per round).`);
+      { const c = criteria(s, run.amount); log(`Searching ${s.level === "any" ? "all" : s.level} cards with a current bid of ${fmt(c.minBid)}\u2013${fmt(c.maxBid)} and Buy Now above ${fmt(run.amount)}; bidding only on ${s.minRating === s.maxRating ? s.minRating + "s" : s.minRating + "\u2013" + s.maxRating}.`); }
       run.have = (timed ? await tidy(s) : await readTargets()).length;
       log(`Transfer Targets: ${run.have} of ${run.limit}. Bidding ${fmt(run.amount)} on ${s.minRating === s.maxRating ? s.minRating : s.minRating + "\u2013" + s.maxRating} rated cards ending within ${s.maxMinutes} min${timed ? `, for ${s.runMinutes} min` : ""}.`);
       while (!run.stopped) {
@@ -248,7 +225,7 @@
           continue;
         }
         let placed = false;
-        if (run.have < run.limit) placed = await bidPass(s, run.limit);
+        if (run.have < run.limit) placed = await bidPass(s);
         if (run.stopped) break;
         if (!timed) {
           if (run.have >= run.limit) throw stop("Transfer Targets are full.");
@@ -327,7 +304,6 @@
       <div class="f">
         <label>Rating <input type="number" data-f="minRating" value="${s.minRating}" min="40" max="99" ${going ? "disabled" : ""}> to <input type="number" data-f="maxRating" value="${s.maxRating}" min="40" max="99" ${going ? "disabled" : ""}></label>
         <label>Quality <select data-f="level" ${going ? "disabled" : ""}>${sel("level", "any", "Any")}${sel("level", "bronze", "Bronze")}${sel("level", "silver", "Silver")}${sel("level", "gold", "Gold")}</select></label>
-        <label>Rarity <select data-f="rarity" ${going ? "disabled" : ""}>${sel("rarity", "any", "Any")}${sel("rarity", "common", "Common")}${sel("rarity", "rare", "Rare")}</select></label>
         <label>Bid <input type="number" data-f="amount" value="${s.amount}" min="150" step="50" ${going ? "disabled" : ""}> coins</label>
         <label>Ending within <input type="number" data-f="maxMinutes" value="${s.maxMinutes}" min="1" max="60" ${going ? "disabled" : ""}> min</label>
         <label>Spend limit <input type="number" data-f="maxCoins" value="${s.maxCoins}" min="0" step="1000" ${going ? "disabled" : ""}> coins (0 = none)</label>

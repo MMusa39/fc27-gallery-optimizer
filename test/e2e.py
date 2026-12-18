@@ -810,19 +810,20 @@ with sync_playwright() as p:
               let n = 0; const L = [];
               const add = (rating, expires, currentBid, startingBid, buyNowPrice, bidState) => L.push({ id: 9000 + n, definitionId: 500 + n, rating,
                 _auction: { tradeId: 70000 + (n++), expires, currentBid, startingBid, buyNowPrice, bidState: bidState || 'none' } });
-              add(82, 30, 0, 200, 1000);          // yes
+              add(82, 30, 0, 250, 1000);          // yes
               add(82, 60, 0, 600, 1000);          // starts above 400: no
               add(82, 90, 350, 150, 1000);        // next bid 400: yes
-              add(82, 100, 0, 200, 400);          // Buy Now 400 = amount: never
-              add(83, 120, 0, 200, 1000);         // wrong rating: no
-              add(82, 130, 0, 200, 1000, 'highest'); // already ours: no
-              for (let k = 0; k < 12; k++) add(82, 150 + k * 10, 0, 150, 1100); // yes, until targets are full
-              add(82, 900, 0, 150, 1100);         // ends in 15 min: beyond 5 min
+              add(82, 100, 0, 250, 400);          // Buy Now 400 = amount: never
+              add(83, 120, 0, 250, 1000);         // wrong rating (EA returns it anyway): no
+              add(82, 130, 0, 250, 1000, 'highest'); // already ours: no
+              for (let k = 0; k < 12; k++) add(82, 150 + k * 10, 0, 250, 1100); // yes, until targets are full
+              add(82, 900, 0, 250, 1100);         // ends in 15 min: beyond 5 min
               window.__market = L; window.__bids = []; window.__targets = 1;
               window.__gxApi.marketCards = async () => L.map(x => ({ id: String(x.definitionId), defId: x.definitionId, rating: x.rating, rareflag: 1, score: 830 }));
               S.Item.searchTransferMarket = (c, page) => {
-                // Like EA: the rating filter is ignored; a list of specific cards is honoured.
-                const ok = L.filter(x => (!c.defId || !c.defId.length || c.defId.includes(x.definitionId)) && (x._auction.currentBid || x._auction.startingBid) <= c.maxBid)
+                // Like EA: ratings are ignored; price is honoured (current bid, or the starting price with no bids).
+                const price = x => x._auction.currentBid || x._auction.startingBid;
+                const ok = L.filter(x => price(x) >= (c.minBid || 0) && price(x) <= c.maxBid && x._auction.buyNowPrice >= (c.minBuy || 0))
                   .sort((a, b) => a._auction.expires - b._auction.expires);
                 return obs({ success: true, status: 200, data: { items: ok.slice((page - 1) * 20, page * 20) } });
               };

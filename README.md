@@ -106,11 +106,11 @@ The exact optimiser is [GLPK](https://www.gnu.org/software/glpk/) (WebAssembly b
 
 ## Auto-bid
 
-On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an **AUTO-BID** button appears. Choose a rating (or range), quality, rarity, your bid amount, how soon the cards must end (e.g. within 5 minutes) and, optionally, a cap on the total coins held in bids, then press **Start**. It searches the cards ending soonest and bids exactly your amount on those where that's a valid bid and their Buy Now price is above it (it never uses Buy Now), skipping cards you're already winning, until your Transfer Targets are full (50). Press **Stop** at any time.
+On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an **AUTO-BID** button appears. Choose a rating (or range), quality, your bid amount, how soon the cards must end (e.g. within 5 minutes) and, optionally, a cap on the total coins held in bids, then press **Start**. It searches the cards ending soonest and bids exactly your amount on those where that's a valid bid and their Buy Now price is above it (it never uses Buy Now), skipping cards you're already winning, until your Transfer Targets are full (50). Press **Stop** at any time.
 
 **Run for N minutes** (timed mode): it keeps going for the time you set. Every 20-30 seconds it checks your Transfer Targets, clears cards you've been outbid on or lost, sends won cards to your club (duplicates to the transfer list), the transfer list or unassigned (if a pile is full, the next one), and bids again while there's room. When the time is up it places no new bids, waits for its last ones to finish, tidies up, and stops. A spend limit caps coins won plus coins held in bids.
 
-EA's search ignores its rating filter, so it searches for the exact cards of your rating(s) instead (from the full card list the Gallery Sync saves, so press Sync once first), up to 60 cards per search, soonest-ending first.
+EA's search ignores its rating filter, and a search for a list of cards only searches the first one. So it searches by quality and price instead: cards whose current bid (or starting price, with no bids) is between 60% of your bid and just under it, with a Buy Now above it. At 86+ prices most results are the ratings you want; it checks each card's rating and never bids on another one. Checked on the live market: 86-89 at 7,000 found 36 cards to bid on across 22 players in three searches.
 
 EA doesn't allow automated trading and watches for it. It paces itself (2-4 s between searches, 1-2 s between bids), stops at the first captcha, coins or permission error, and stops after 400 searches. Bids hold your coins until you're outbid.
 
