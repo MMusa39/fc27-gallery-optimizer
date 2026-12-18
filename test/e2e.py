@@ -863,7 +863,8 @@ with sync_playwright() as p:
             # again, and when time's up waits for its last bids, tidies, and stops.
             xp.evaluate("""() => {
               const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
-              const mk = (id, state, dup) => ({ id, rating: 82, isDuplicate: () => !!dup, _auction: { tradeId: id, currentBid: 400, state,
+              // Like EA: Transfer Targets give the auction id as text (search results give a number).
+              const mk = (id, state, dup) => ({ id, rating: 82, isDuplicate: () => !!dup, _auction: { tradeId: String(id), currentBid: 400, state,
                 isWon() { return this.state === 'won'; }, isOutbid() { return this.state === 'outbid'; }, isActiveTrade() { return this.state === 'active' || this.state === 'outbid'; },
                 isHighestBid() { return this.state === 'active'; }, isExpired() { return this.state === 'lost'; }, isClosedTrade() { return this.state === 'won' || this.state === 'lost'; } } });
               window.__watch = [mk(1, 'won'), mk(2, 'outbid')];
@@ -909,7 +910,7 @@ with sync_playwright() as p:
               window.__market2 = [card];
               window.__gxPlayers = [{ id: 880, r: 82, name: 'Cycle Test' }];
               window.__keepMC2 = window.__gxApi.marketCards; window.__gxApi.marketCards = async () => [{ id: '880', defId: 880, rating: 82, rareflag: 0 }];
-              const A = x => ({ tradeId: x.tradeId, expires: x.expires, currentBid: x.currentBid, startingBid: 200, buyNowPrice: 2000, st: x.st,
+              const A = x => ({ tradeId: String(x.tradeId), expires: x.expires, currentBid: x.currentBid, startingBid: 200, buyNowPrice: 2000, st: x.st,
                 isWon() { return this.st === 'won'; }, isOutbid() { return this.st === 'outbid'; }, isActiveTrade() { return this.st === 'active' || this.st === 'outbid'; },
                 isHighestBid() { return this.st === 'active'; }, isExpired() { return this.st === 'lost'; }, isClosedTrade() { return this.st === 'won' || this.st === 'lost'; } });
               let w = null, step = 0, raced = false; window.__bids = []; window.__untargeted = [];
@@ -918,12 +919,17 @@ with sync_playwright() as p:
                 if (!raced) { raced = true; return obs({ success: false, status: 461, error: { code: 461 } }); }
                 w = { tradeId: 99001, expires: 150, currentBid: amount, st: 'active' }; return obs({ success: true });
               };
-              S.Item.refreshAuctions = items => { items[0]._auction = A({ tradeId: 99001, expires: 190, currentBid: 250, st: 'outbid' }); return obs({ success: true, data: { items: [] } }); };
+              window.__refreshes = 0;
+              S.Item.refreshAuctions = items => {
+                window.__refreshes++;
+                if (items[0] === card) items[0]._auction = A({ tradeId: 99001, expires: 190, currentBid: 250, st: 'outbid' });   // the market card, after the race
+                return obs({ success: true, data: { items: [] } });
+              };
               S.Item.requestWatchedItems = () => {
                 if (w && w.st === 'active') { step++; w.st = 'outbid'; w.currentBid = step === 1 ? 350 : 400; }
                 return obs({ success: true, response: { items: w ? [{ id: 8801, definitionId: 880, rating: 82, isDuplicate: () => false, _auction: A(w) }] : [] } });
               };
-              S.Item.untarget = items => { window.__untargeted.push(...items.map(i => i._auction.tradeId)); w = null; return obs({ success: true }); };
+              S.Item.untarget = items => { window.__untargeted.push(...items.map(i => Number(i._auction.tradeId))); w = null; return obs({ success: true }); };
               repositories.Item = { getPileSize: () => 1, isPileFull: () => false };
               localStorage.setItem('gx-bid-v1', JSON.stringify({ mode: 'cycle', rating: 82, rarity: 0, ratingSet: true, amount: 400, maxMinutes: 5, maxCoins: 0, runMinutes: 0, sendTo: 'club' }));
             }""")
@@ -939,6 +945,7 @@ with sync_playwright() as p:
             assert any("trying 350" in l for l in clog) and any("removing it from your targets" in l for l in clog) and 99001 in xp.evaluate("window.__untargeted"), clog[:10]
             assert "all your bids have finished" in clog[0], clog[:3]
             assert xp.evaluate("window.__gxBid.state().lost") == 1 and xp.evaluate("window.__gxBid.state().won") == 0
+            assert xp.evaluate("window.__refreshes") >= 3  # targets refreshed on each check, like the Web App does
             assert sum("Checked targets:" in l for l in clog) >= 2 and any("outbid on 1 (bid again on 1)" in l for l in clog), clog[:12]
             print("ok  auto-bid, cycle mode: bid halfway (300), refused in a race so tried 350, outbid at 350 so bid 400, past the 400 max so removed it, then stopped")
 

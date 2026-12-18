@@ -174,6 +174,8 @@
     c.minBuy = amount + incAt(amount);  // Buy Now above your amount (never a Buy Now)
     return c;
   }
+  // EA gives an auction's id as a number in search results but as text in your Transfer Targets: compare as text.
+  const tid = a => String(a && a.tradeId);
   const auction = it => { try { return it._auction || it.getAuctionData(); } catch (_) { return null; } };
 
   // ---------- your targets ----------
@@ -184,7 +186,16 @@
       if (errOf(r) === CAPTCHA) throw stop("EA wants a captcha. Stopped: solve it in the Web App before using the market again, and give it a rest.");
       throw stop("Couldn't read your Transfer Targets" + (r && r.status ? ` (status ${r.status})` : ""));
     }
-    return itemsOf(r);
+    const items = itemsOf(r);
+    // The list alone can carry stale auction states (a card you've been outbid on still showing you on top),
+    // so refresh them, as the Web App and FUTNEXT do; EA updates the cards in place.
+    if (items.length && svc().Item.refreshAuctions) {
+      try {
+        const rr = await observe(svc().Item.refreshAuctions(items));
+        if (rr && !rr.success && errOf(rr) === CAPTCHA) throw stop("EA wants a captcha. Stopped: solve it in the Web App before using the market again, and give it a rest.");
+      } catch (e) { if (e && e.stop) throw e; }
+    }
+    return items;
   }
   const is = (a, m) => { try { return !!a[m](); } catch (_) { return false; } };
   // When your targets are full (and at the end of a timed run): clears expired cards you didn't win and
@@ -218,25 +229,25 @@
   function tally(items) {
     for (const it of items) {
       const a = auction(it);
-      if (!a || !run.mine.has(a.tradeId)) continue;
+      if (!a || !run.mine.has(tid(a))) continue;
       if (is(a, "isWon")) {
-        if (run.wonIds.has(a.tradeId)) continue;
-        run.wonIds.add(a.tradeId); run.spent += a.currentBid || 0;
+        if (run.wonIds.has(tid(a))) continue;
+        run.wonIds.add(tid(a)); run.spent += a.currentBid || 0;
         addAllTime("won", 1); addAllTime("spent", a.currentBid || 0);
         log(`Won ${cardName(it)} for ${fmt(a.currentBid || 0)}.`);
-      } else if ((is(a, "isExpired") || is(a, "isClosedTrade")) && !run.lostIds.has(a.tradeId) && !run.wonIds.has(a.tradeId)) {
-        run.lostIds.add(a.tradeId); addAllTime("lost", 1);
+      } else if ((is(a, "isExpired") || is(a, "isClosedTrade")) && !run.lostIds.has(tid(a)) && !run.wonIds.has(tid(a))) {
+        run.lostIds.add(tid(a)); addAllTime("lost", 1);
       }
     }
     run.won = run.wonIds.size; run.lost = run.lostIds.size;
   }
-  function gaveUp(it) { const a = auction(it); if (a && run.mine.has(a.tradeId) && !run.lostIds.has(a.tradeId)) { run.lostIds.add(a.tradeId); addAllTime("lost", 1); run.lost = run.lostIds.size; } }
+  function gaveUp(it) { const a = auction(it); if (a && run.mine.has(tid(a)) && !run.lostIds.has(tid(a))) { run.lostIds.add(tid(a)); addAllTime("lost", 1); run.lost = run.lostIds.size; } }
   // Coins held in bids you're winning, and how many of this run's bids are still running.
   function count(items) {
     const live = it => { const a = auction(it); return a && is(a, "isActiveTrade"); };
     run.held = items.reduce((t, it) => { const a = auction(it); return t + (live(it) && is(a, "isHighestBid") ? a.currentBid : 0); }, 0);
     run.winning = items.filter(it => live(it) && is(auction(it), "isHighestBid")).length;
-    run.liveMine = items.filter(it => live(it) && run.mine.has(auction(it).tradeId)).length;
+    run.liveMine = items.filter(it => live(it) && run.mine.has(tid(auction(it)))).length;
     draw();
   }
   const cardName = it => { try { return `${A().playerName ? A().playerName({ id: String(it.definitionId), defId: it.definitionId, assetId: it.databaseId }) || "a card" : "a card"} (${it.rating})`; } catch (_) { return "a card"; } };
@@ -294,7 +305,7 @@
       const b = await observe(svc().Item.bid(it, amt));
       const bc = errOf(b);
       if (b && b.success) {
-        run.mine.add(a.tradeId); run.held += amt;
+        run.mine.add(tid(a)); run.held += amt;
         if (again) { run.rebids++; log(`Outbid on ${cardName(it)}: bid again, ${fmt(amt)}.`); }
         else { run.have++; run.bids++; run.liveMine++; log(`Bid ${fmt(amt)} on ${cardName(it)}, ${Math.max(0, Math.round(a.expires / 60))} min left. Targets ${run.have}/${run.limit}.`); }
         return true;
@@ -307,7 +318,7 @@
         if (!cycling()) { log(`Missed ${cardName(it)} (bid on meanwhile).`); return false; }
         const now = await refreshed(it);
         if (now && (is(now, "isClosedTrade") || is(now, "isExpired") || (now.expires != null && now.expires <= 0))) { log(`Missed ${cardName(it)}: it has ended.`); return false; }
-        if (now && is(now, "isHighestBid")) { run.mine.add(a.tradeId); return true; }
+        if (now && is(now, "isHighestBid")) { run.mine.add(tid(a)); return true; }
         let next = now ? cycleBid(now) : amt + incAt(amt);
         if (next <= amt) next = amt + incAt(amt); // the card is at least where we tried: go a step above
         if (now && nextBid(now) > run.amount) next = nextBid(now);
@@ -333,7 +344,7 @@
     let outbid = 0, again = 0;
     for (const it of items) {
       const a = auction(it);
-      if (!a || run.stopped || !run.mine.has(a.tradeId) || !(is(a, "isActiveTrade") && is(a, "isOutbid"))) { keep.push(it); continue; }
+      if (!a || run.stopped || !run.mine.has(tid(a)) || !(is(a, "isActiveTrade") && is(a, "isOutbid"))) { keep.push(it); continue; }
       if (!cycling()) { outbid++; keep.push(it); continue; } // Fixed amount: no re-bids, just following
       outbid++;
       const next = nextBid(a) > run.amount ? nextBid(a) : cycleBid(a);
@@ -411,7 +422,7 @@
           if (page === 1 && it === items[0] && !run.saidWindow) { run.saidWindow = true; log(`The soonest of these ends in ${Math.round(a.expires)} s, outside your ${s.maxMinutes}-minute window: cards with less time left have mostly gone past your max already. A longer "Ending within" (3\u20135 min) finds more.`); }
           break;
         }
-        if (a.expires <= 0 || run.seen.has(a.tradeId) || (a.tradeState && a.tradeState !== "active")) continue;
+        if (a.expires <= 0 || run.seen.has(tid(a)) || (a.tradeState && a.tradeState !== "active")) continue;
         if (a.bidState === "highest" || is(a, "isHighestBid")) continue; // already ours
         if (s.rating && it.rating !== s.rating) continue;
         if (s.rarity >= 0 && it.rareflag != null && it.rareflag !== s.rarity && !(s.playerId && s.rarity === REGULAR && it.definitionId === s.playerId)) continue; // a chosen player's own base card counts as "Regular" (Icons and Heroes too)
@@ -422,7 +433,7 @@
         if (capped(s)) return bid;
         await checkIfDue(s);
         if (run.stopped || run.have >= run.limit) return bid;
-        run.seen.add(a.tradeId);
+        run.seen.add(tid(a));
         if (await placeBid(it, a, cycling() ? cycleBid(a) : run.amount, false)) bid = true;
         if (run.have >= run.limit) return bid;
       }
