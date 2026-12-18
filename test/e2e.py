@@ -829,7 +829,7 @@ with sync_playwright() as p:
                 // Like EA: only the first card of defId is searched; price limits are honoured (current bid, or
                 // the starting price with no bids); ratings are ignored.
                 const price = x => x._auction.currentBid || x._auction.startingBid;
-                const ok = (window.__market2 || L).filter(x => (!c.defId || !c.defId.length || x.definitionId === c.defId[0]) && (!c.rarities || !c.rarities.length || c.rarities.includes(x.rareflag)) && price(x) >= (c.minBid || 0) && price(x) <= c.maxBid && x._auction.buyNowPrice >= (c.minBuy || 0))
+                const ok = (window.__market2 || L).filter(x => (!c.defId || !c.defId.length || x.definitionId === c.defId[0]) && (!c.rarities || !c.rarities.length || c.rarities.includes(x.rareflag)) && (!c.level || c.level === 'any' || c.level === (x.rating >= 75 ? 'gold' : x.rating >= 65 ? 'silver' : 'bronze')) && price(x) >= (c.minBid || 0) && price(x) <= c.maxBid && x._auction.buyNowPrice >= (c.minBuy || 0))
                   .sort((a, b) => a._auction.expires - b._auction.expires);
                 return obs({ success: true, status: 200, data: { items: ok.slice((page - 1) * 20, page * 20) } });
               };
@@ -950,6 +950,7 @@ with sync_playwright() as p:
               const add = (rating, rareflag, expires) => M.push({ id: 8000 + n, definitionId: 600 + n, rating, rareflag,
                 _auction: { tradeId: 90000 + (n++), expires, currentBid: 0, startingBid: 250, buyNowPrice: 1000, bidState: 'none' } });
               add(87, 3, 30); add(87, 0, 35); add(85, 3, 40); add(87, 3, 45); add(86, 3, 50); add(87, 0, 55); add(87, 3, 60); add(84, 3, 65);
+              add(66, 0, 70); add(70, 0, 75); add(60, 0, 80);   // two silvers and a bronze
               window.__market2 = M;
               window.__gxApi.marketCards = async () => M.map(x => ({ id: String(x.definitionId), defId: x.definitionId, rating: x.rating, rareflag: x.rareflag, name: 'C' + x.definitionId }));
               window.__gxPlayers = M.filter(x => x.rareflag === 0).map(x => ({ id: x.definitionId, r: x.rating, name: 'P' + x.definitionId }));
@@ -962,9 +963,13 @@ with sync_playwright() as p:
             assert len(totw) == 6 and all(x["rareflag"] == 3 for x in totw), (totw, log1[:4])
             totw87, log2 = bid_run({"rating": 87, "rarity": 3, "amount": 400, "maxMinutes": 5, "maxCoins": 0, "runMinutes": 0, "ratingSet": True})
             assert len(totw87) == 3 and all(x["rareflag"] == 3 and x["rating"] == 87 for x in totw87), (totw87, log2[:4])
-            _, log3 = bid_run({"rating": 0, "rarity": 0, "amount": 400, "maxMinutes": 5, "maxCoins": 0, "runMinutes": 0, "ratingSet": True})
+            _, log3 = bid_run({"rating": 0, "rarity": 0, "quality": "any", "amount": 400, "maxMinutes": 5, "maxCoins": 0, "runMinutes": 0, "ratingSet": True})
             assert "too broad" in log3[0], log3[:2]
-            print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; no rating with Regular is refused as too broad")
+            silver, log4 = bid_run({"rating": 0, "rarity": -1, "quality": "silver", "amount": 400, "maxMinutes": 5, "maxCoins": 0, "runMinutes": 0, "ratingSet": True})
+            assert sorted(x["rating"] for x in silver) == [66, 70], (silver, log4[:4])
+            _, log5 = bid_run({"rating": 87, "rarity": 0, "quality": "silver", "amount": 400, "maxMinutes": 5, "maxCoins": 0, "runMinutes": 0, "ratingSet": True})
+            assert "is gold, not silver" in log5[0], log5[:2]
+            print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch")
         ext.close()
 
 if errors:

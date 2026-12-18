@@ -113,12 +113,12 @@ On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an 
 - **Lost races:** if EA turns a bid down because someone bid in the meantime, it reads the card's current price and tries the next valid amount, until the bid goes through or the next amount would pass your max.
 - It skips cards whose Buy Now is at or below your max (it never uses Buy Now) and cards you're already winning, and fills your Transfer Targets (50). Without "Run for", it stops once targets are full and all its bids have finished. Press **Stop** at any time.
 
-**Filters.** Rating and rarity, in any combination except neither:
-- **Rating only** (Rarity: Regular): regular cards of that rating, as below.
-- **Rarity only** (e.g. Team of the Week, no rating): one search covers every card of that rarity on the market (EA's rarity filter works), soonest-ending first, including cards nobody has bid on.
-- **Rating + rarity** (e.g. 87 TOTW): those exact cards, from the card list the Gallery Sync saves, cheapest first by FUTNEXT price, searched one per search.
+**Filters.** Rating, quality (bronze, silver, gold) and rarity, in any mix that narrows things down (not all three left open):
+- **Rating** (Rarity: Regular or Any): the regular cards of that rating, as below.
+- **Rating + a special rarity** (e.g. 87 TOTW): those exact cards, from the card list the Gallery Sync saves, cheapest first by FUTNEXT price, searched one per search.
+- **No rating** (e.g. Silver, or TOTW, or Gold + TOTW): one search covers every such card on the market (EA's quality and rarity filters both work), soonest-ending first.
 
-The rarity list uses EA's own names (Team of the Week, Thunderstruck, Future Stars...) for every rarity in that saved card list.
+In FC 27 every regular card has the same rarity code, so "rare" and "common" can't be told apart; bronze, silver and gold are EA's separate quality filter. The rarity list uses EA's own names (Team of the Week, Thunderstruck, Future Stars...).
 
 **How it finds the rating.** EA's search ignores its rating filter, and a search for a list of cards only searches the first one. So it works like FUTNEXT's rating search: it takes the regular cards of that rating from EA's own player list (players.json; Icons and Heroes left out), keeps the cheapest few by FUTNEXT price (up to 8, those worth at most about 1.6x your bid), and searches them one player per search, in rotation, soonest-ending first. Each search finds that player's cards whether or not anyone has bid on them. If even the cheapest player of that rating costs far more than your bid, it says so instead of searching.
 

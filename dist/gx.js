@@ -4349,14 +4349,17 @@ window.GallerySolver = (${solverSrc})(window);
 
   // ---------- settings ----------
   const KEY = "gx-bid-v1";
-  const defaults = { rating: 86, rarity: 0, amount: 7000, maxMinutes: 5, maxCoins: 0, runMinutes: 0, sendTo: "club" };
+  const defaults = { rating: 86, rarity: 0, quality: "any", amount: 7000, maxMinutes: 5, maxCoins: 0, runMinutes: 0, sendTo: "club" };
   const REGULAR = 0; // FC 27 files every regular (non-special) card under rarity 0
+  const ANY = -1;
+  const tierOf = r => (r >= 75 ? "gold" : r >= 65 ? "silver" : "bronze");
   // One rating at a time (minRating/maxRating are kept equal to it for the code below).
   const loadS = () => {
     let s;
     try { s = Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { s = Object.assign({}, defaults); }
     if (s.minRating && !s.ratingSet) s.rating = s.minRating; // settings saved by the earlier version
-    s.rating = Number(s.rating) || 0; s.rarity = Number(s.rarity) || 0;
+    s.rating = Number(s.rating) || 0; s.rarity = s.rarity === "" || s.rarity == null ? 0 : Number(s.rarity);
+    if (!["any", "bronze", "silver", "gold"].includes(s.quality)) s.quality = "any";
     s.minRating = s.rating || 0; s.maxRating = s.rating || 99;
     return s;
   };
@@ -4435,7 +4438,11 @@ window.GallerySolver = (${solverSrc})(window);
   function criteria(target, amount) {
     const c = new UTSearchCriteriaDTO(); // eslint-disable-line no-undef
     c.type = "player";
-    if (target.id != null) c.defId = [target.id]; else c.rarities = [target.rarity];
+    if (target.id != null) c.defId = [target.id];
+    else {
+      if (target.rarity != null && target.rarity >= 0) c.rarities = [target.rarity];
+      if (target.level && target.level !== "any") c.level = target.level;
+    }
     c.maxBid = amount;                  // current bid, or starting price with no bids, up to your amount (each card is
                                         // checked below: with bids, your amount must beat the current bid by a step)
     c.minBuy = amount + incAt(amount);  // Buy Now above your amount (never a Buy Now)
@@ -4619,7 +4626,8 @@ window.GallerySolver = (${solverSrc})(window);
         if (a.expires <= 0 || run.seen.has(a.tradeId) || (a.tradeState && a.tradeState !== "active")) continue;
         if (a.bidState === "highest" || is(a, "isHighestBid")) continue; // already ours
         if (s.rating && it.rating !== s.rating) continue;
-        if (it.rareflag != null && it.rareflag !== s.rarity) continue;
+        if (s.rarity >= 0 && it.rareflag != null && it.rareflag !== s.rarity) continue;
+        if (s.quality !== "any" && it.rating && tierOf(it.rating) !== s.quality) continue;
         const amt = nextBid(a); // the least EA accepts: starting price, or one step over the current bid
         if (amt > run.amount) continue; // already beyond your maximum
         if (a.buyNowPrice > 0 && a.buyNowPrice <= run.amount) continue; // could end as a Buy Now: never
@@ -4644,18 +4652,20 @@ window.GallerySolver = (${solverSrc})(window);
       mine: new Set(), beyond: new Set(), rebids: 0, liveMine: 0, lastManage: 0 };
     draw();
     try {
-      const what = `${s.rating ? s.rating + "-rated " : ""}${s.rarity === REGULAR ? "regular" : rarityName(s.rarity)} cards`;
-      if (!s.rating && s.rarity === REGULAR) throw stop("Choose a rating, a special rarity, or both: every regular card on the market is too broad.");
+      const what = `${s.rating ? s.rating + "-rated " : ""}${s.quality !== "any" ? s.quality + " " : ""}${s.rarity === ANY ? "" : s.rarity === REGULAR ? "regular " : rarityName(s.rarity) + " "}cards`;
+      if (!s.rating && s.rarity <= REGULAR && s.quality === "any") throw stop("Choose a rating, a quality (bronze, silver or gold), a special rarity, or a mix: every card on the market is too broad.");
+      if (s.rating && s.quality !== "any" && tierOf(s.rating) !== s.quality) throw stop(`A ${s.rating} is ${tierOf(s.rating)}, not ${s.quality}: set Quality to Any or ${tierOf(s.rating)}.`);
       let pk = null;
-      if (s.rating) pk = s.rarity === REGULAR ? await pickPlayers(s, run.amount) : await pickSpecials(s, run.amount);
+      if (s.rating) pk = s.rarity <= REGULAR ? await pickPlayers(s, run.amount) : await pickSpecials(s, run.amount);
       if (pk && pk.tooDear) throw stop(`The cheapest of the ${what} (${pk.tooDear.name}) goes for about ${fmt(pk.tooDear.price)}, well above your ${fmt(run.amount)} bid, so there'd be nothing to win. Raise the bid or change the filters.`);
       if (pk && pk.players.length) {
         run.players = pk.players; run.pi = 0;
         log(`Searching ${pk.players.length} card${pk.players.length === 1 ? "" : "s"} (${what}${pk.priced ? `, the cheapest up to ${PER_RATING}` : ""}), one per search: ${pk.players.slice(0, 12).map(p => `${p.name} ${p.r}${p.price ? " ~" + fmt(p.price) : ""}`).join(", ")}${pk.players.length > 12 ? ", \u2026" : ""}.`);
-      } else if (s.rarity !== REGULAR) {
-        // Rarity alone (or no saved list of that rating's cards): EA's rarity filter, one search for all of them.
-        run.players = [{ rarity: s.rarity, name: rarityName(s.rarity) }]; run.pi = 0;
-        log(`Searching every ${rarityName(s.rarity)} card on the market${s.rating ? ` and bidding only on ${s.rating}s` : ""}.`);
+      } else if (!s.rating || s.rarity > REGULAR) {
+        // No rating (or no saved list of that rating's special cards): EA's rarity and quality filters, one
+        // search for all of them.
+        run.players = [{ rarity: s.rarity, level: s.quality, name: what }]; run.pi = 0;
+        log(`Searching every ${what.replace(/ cards$/, "")} card on the market${s.rating ? ` and bidding only on ${s.rating}s` : ""}.`);
       } else throw stop(`No ${what} found.`);
       run.have = (await manage(s)).length;
       log(`Transfer Targets: ${run.have} of ${run.limit}. Bidding the least EA accepts, up to ${fmt(run.amount)}, on ${what} ending within ${s.maxMinutes} min${timed ? `, for ${s.runMinutes} min` : ""}; checking for outbids about every 15 s.`);
@@ -4744,7 +4754,8 @@ window.GallerySolver = (${solverSrc})(window);
       <div class="row"><div><h2>Auto-bid</h2><div class="mut small">Bids the least EA accepts on cards ending soonest, and about every 15 s bids the next step on any it's been outbid on, never above your max bid, until your Transfer Targets are full and its bids have finished. With "Run for", it keeps going: clears lost cards, sends won cards on, and fills your targets again until the time is up. It never uses Buy Now. Bids hold your coins until you're outbid.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       <div class="f">
         <label>Rating <input type="number" data-f="rating" value="${s.rating || ""}" min="45" max="99" placeholder="any" ${going ? "disabled" : ""}></label>
-        <label>Rarity <select data-f="rarity" ${going ? "disabled" : ""}><option value="0" ${s.rarity === 0 ? "selected" : ""}>Regular</option>${(rarities || []).map(([k, n]) => `<option value="${k}" ${s.rarity === k ? "selected" : ""}>${esc(n)}</option>`).join("")}${rarities ? "" : (s.rarity ? `<option value="${s.rarity}" selected>${esc(rarityName(s.rarity))}</option>` : "")}</select></label>
+        <label>Quality <select data-f="quality" ${going ? "disabled" : ""}>${["any", "bronze", "silver", "gold"].map(q => `<option value="${q}" ${s.quality === q ? "selected" : ""}>${q[0].toUpperCase() + q.slice(1)}</option>`).join("")}</select></label>
+        <label>Rarity <select data-f="rarity" ${going ? "disabled" : ""}><option value="-1" ${s.rarity === ANY ? "selected" : ""}>Any</option><option value="0" ${s.rarity === 0 ? "selected" : ""}>Regular</option>${(rarities || []).map(([k, n]) => `<option value="${k}" ${s.rarity === k ? "selected" : ""}>${esc(n)}</option>`).join("")}${rarities ? "" : (s.rarity ? `<option value="${s.rarity}" selected>${esc(rarityName(s.rarity))}</option>` : "")}</select></label>
         <label>Max bid <input type="number" data-f="amount" value="${s.amount}" min="150" step="50" ${going ? "disabled" : ""}> coins</label>
         <label>Ending within <input type="number" data-f="maxMinutes" value="${s.maxMinutes}" min="1" max="60" ${going ? "disabled" : ""}> min</label>
         <label>Spend limit <input type="number" data-f="maxCoins" value="${s.maxCoins}" min="0" step="1000" ${going ? "disabled" : ""}> coins (0 = none)</label>
