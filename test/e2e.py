@@ -827,7 +827,7 @@ with sync_playwright() as p:
                 // Like EA: only the first card of defId is searched; price limits are honoured (current bid, or
                 // the starting price with no bids); ratings are ignored.
                 const price = x => x._auction.currentBid || x._auction.startingBid;
-                const ok = L.filter(x => (!c.defId || !c.defId.length || x.definitionId === c.defId[0]) && price(x) >= (c.minBid || 0) && price(x) <= c.maxBid && x._auction.buyNowPrice >= (c.minBuy || 0))
+                const ok = (window.__market2 || L).filter(x => (!c.defId || !c.defId.length || x.definitionId === c.defId[0]) && (!c.rarities || !c.rarities.length || c.rarities.includes(x.rareflag)) && price(x) >= (c.minBid || 0) && price(x) <= c.maxBid && x._auction.buyNowPrice >= (c.minBuy || 0))
                   .sort((a, b) => a._auction.expires - b._auction.expires);
                 return obs({ success: true, status: 200, data: { items: ok.slice((page - 1) * 20, page * 20) } });
               };
@@ -893,6 +893,33 @@ with sync_playwright() as p:
             assert xp.evaluate("window.__watch.length") == 0                                  # everything tidied at the end
             bh.locator("button[data-a=close]").click()
             print(f"ok  auto-bid, timed: {len(bids2)} bids at 400; cleared {len(untargeted)} outbid/lost cards, sent {len(moved)} won cards on (duplicates to the transfer list); stopped after its last bids finished")
+            # Filters: a rarity alone (every TOTW), and a rating + rarity (87 TOTW only).
+            def bid_run(settings):
+                xp.evaluate("(st) => { window.__watch = []; window.__bids = []; localStorage.setItem('gx-bid-v1', JSON.stringify(st)); }", settings)
+                bh.locator(".fab").click()
+                bh.locator("button[data-a=start]").click()
+                for _ in range(600):
+                    if xp.evaluate("!!(window.__gxBid.state() && window.__gxBid.state().done)"): break
+                    xp.wait_for_timeout(100)
+                bh.locator("button[data-a=close]").click()
+                return xp.evaluate("window.__bids.map(b => window.__market2.find(x => x._auction.tradeId === b[0]))").copy(), xp.evaluate("window.__gxBid.state().log")
+            xp.evaluate("""() => {
+              let n = 0; const M = [];
+              const add = (rating, rareflag, expires) => M.push({ id: 8000 + n, definitionId: 600 + n, rating, rareflag,
+                _auction: { tradeId: 90000 + (n++), expires, currentBid: 0, startingBid: 250, buyNowPrice: 1000, bidState: 'none' } });
+              add(87, 3, 30); add(87, 0, 35); add(85, 3, 40); add(87, 3, 45); add(86, 3, 50); add(87, 0, 55); add(87, 3, 60); add(84, 3, 65);
+              window.__market2 = M;
+              window.__gxApi.marketCards = async () => M.map(x => ({ id: String(x.definitionId), defId: x.definitionId, rating: x.rating, rareflag: x.rareflag, name: 'C' + x.definitionId }));
+              window.__gxPlayers = M.filter(x => x.rareflag === 0).map(x => ({ id: x.definitionId, r: x.rating, name: 'P' + x.definitionId }));
+              repositories.Item = { getPileSize: () => 50, isPileFull: () => false };
+            }""")
+            totw, log1 = bid_run({"rating": 0, "rarity": 3, "amount": 400, "maxMinutes": 5, "maxCoins": 0, "runMinutes": 0, "ratingSet": True})
+            assert len(totw) == 6 and all(x["rareflag"] == 3 for x in totw), (totw, log1[:4])
+            totw87, log2 = bid_run({"rating": 87, "rarity": 3, "amount": 400, "maxMinutes": 5, "maxCoins": 0, "runMinutes": 0, "ratingSet": True})
+            assert len(totw87) == 3 and all(x["rareflag"] == 3 and x["rating"] == 87 for x in totw87), (totw87, log2[:4])
+            _, log3 = bid_run({"rating": 0, "rarity": 0, "amount": 400, "maxMinutes": 5, "maxCoins": 0, "runMinutes": 0, "ratingSet": True})
+            assert "too broad" in log3[0], log3[:2]
+            print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; no rating with Regular is refused as too broad")
         ext.close()
 
 if errors:

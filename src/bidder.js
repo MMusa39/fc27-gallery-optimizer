@@ -44,13 +44,15 @@
 
   // ---------- settings ----------
   const KEY = "gx-bid-v1";
-  const defaults = { rating: 86, amount: 7000, maxMinutes: 5, maxCoins: 0, runMinutes: 0, sendTo: "club" };
+  const defaults = { rating: 86, rarity: 0, amount: 7000, maxMinutes: 5, maxCoins: 0, runMinutes: 0, sendTo: "club" };
+  const REGULAR = 0; // FC 27 files every regular (non-special) card under rarity 0
   // One rating at a time (minRating/maxRating are kept equal to it for the code below).
   const loadS = () => {
     let s;
     try { s = Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { s = Object.assign({}, defaults); }
     if (s.minRating && !s.ratingSet) s.rating = s.minRating; // settings saved by the earlier version
-    s.minRating = s.maxRating = s.rating;
+    s.rating = Number(s.rating) || 0; s.rarity = Number(s.rarity) || 0;
+    s.minRating = s.rating || 0; s.maxRating = s.rating || 99;
     return s;
   };
   const saveS = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (_) {} };
@@ -72,12 +74,36 @@
   // for fodder bids), and search them one player at a time, in rotation. Each search finds that player's
   // cards whether or not anyone has bid on them yet.
   const PER_RATING = 8;
+  const rarityName = rf => { if (rf === REGULAR) return "Regular"; try { const t = svc().Localization.localize("item.raretype" + rf); return t && !/raretype/.test(t) ? t : "Rarity " + rf; } catch (_) { return "Rarity " + rf; } };
+  let rarities = null; // [[code, name, count]] from the cards the Gallery Sync saved
+  async function loadRarities() {
+    if (rarities) return rarities;
+    const tally = {};
+    try { for (const c of (A().marketCards ? await A().marketCards() : [])) if (c.rareflag > 1) tally[c.rareflag] = (tally[c.rareflag] || 0) + 1; } catch (_) {}
+    rarities = Object.entries(tally).map(([k, n]) => [Number(k), rarityName(Number(k)), n]).sort((a, b) => a[1].localeCompare(b[1]));
+    return rarities;
+  }
   async function playerList() {
     if (Array.isArray(window.__gxPlayers)) return window.__gxPlayers; // tests
     const url = performance.getEntriesByType("resource").map(e => e.name).find(n => /\/items\/web\/players\.json/.test(n));
     if (!url) throw stop("Couldn't find EA's player list. Reload the Web App and try again.");
     const pj = await (await fetch(url)).json();
     return (pj.Players || []).map(p => ({ id: p.id, r: p.r, name: [p.f, p.l].filter(Boolean).join(" ") || p.c || "" }));
+  }
+  // Rating + a special rarity: those exact cards (from the Gallery Sync's card list), cheapest first.
+  async function pickSpecials(s, amount) {
+    const api = A();
+    const cards = (api.marketCards ? await api.marketCards() : []).filter(c => c.rating === s.rating && c.rareflag === s.rarity)
+      .map(c => ({ id: Number(c.defId || c.id), r: c.rating, name: (api.playerName ? api.playerName(c) : c.name) || c.name || "#" + c.id }));
+    if (!cards.length) return { players: [], priced: false };
+    let prices = {};
+    if (api.futnextHere && await api.futnextHere()) { try { prices = (await api.getPrices(cards.map(p => String(p.id)))).prices || {}; } catch (_) {} }
+    const priced = Object.keys(prices).length > 0;
+    if (!priced) return { players: cards, priced };
+    const known = cards.map(p => Object.assign(p, { price: prices[p.id] || 0 })).filter(p => p.price > 0).sort((a, b) => a.price - b.price);
+    const worth = known.filter(p => p.price <= amount * 1.6);
+    if (!worth.length && known.length) return { players: [], priced, tooDear: known[0] };
+    return { players: worth.slice(0, PER_RATING), priced };
   }
   async function pickPlayers(s, amount) {
     const api = A();
@@ -100,10 +126,11 @@
     }
     return { players: out, priced };
   }
-  function criteria(id, amount) {
+  // target: { id } for one card, or { rarity } for every card of a rarity.
+  function criteria(target, amount) {
     const c = new UTSearchCriteriaDTO(); // eslint-disable-line no-undef
     c.type = "player";
-    c.defId = [id];
+    if (target.id != null) c.defId = [target.id]; else c.rarities = [target.rarity];
     c.maxBid = stepBelow(amount);       // current bid low enough that your amount is a valid bid
     c.minBuy = amount + incAt(amount);  // Buy Now above your amount (never a Buy Now)
     return c;
@@ -194,7 +221,7 @@
       await sleep(gap(2500, 4500));
       if (run.stopped) break;
       try { svc().Item.clearTransferMarketCache(); } catch (_) {}
-      const r = await observe(svc().Item.searchTransferMarket(criteria(player.id, run.amount), page));
+      const r = await observe(svc().Item.searchTransferMarket(criteria(player, run.amount), page));
       run.searches++;
       const code = errOf(r);
       if (!r || !r.success) {
@@ -213,7 +240,8 @@
         if (a.expires > s.maxMinutes * 60) { later = true; break; } // results come soonest-ending first
         if (a.expires <= 0 || run.seen.has(a.tradeId) || (a.tradeState && a.tradeState !== "active")) continue;
         if (a.bidState === "highest" || is(a, "isHighestBid")) continue; // already ours
-        if (it.rating < s.minRating || it.rating > s.maxRating) continue;
+        if (s.rating && it.rating !== s.rating) continue;
+        if (it.rareflag != null && it.rareflag !== s.rarity) continue;
         if (nextBid(a) > run.amount) continue; // already above your amount
         if (a.buyNowPrice > 0 && a.buyNowPrice <= run.amount) continue; // that would be a Buy Now: never
         if (run.have >= run.limit) return bid;
@@ -247,11 +275,19 @@
       amount: validBid(s.amount), seen: new Set(), limit: targetsLimit(), have: 0, until: timed ? Date.now() + s.runMinutes * 60e3 : 0 };
     draw();
     try {
-      const pk = await pickPlayers(s, run.amount);
-      if (pk.tooDear) throw stop(`The cheapest ${s.rating} (${pk.tooDear.name}) goes for about ${fmt(pk.tooDear.price)}, well above your ${fmt(run.amount)} bid, so there'd be nothing to win. Raise the bid or pick a lower rating.`);
-      if (!pk.players.length) throw stop("No regular cards found at that rating.");
-      run.players = pk.players; run.pi = 0;
-      log(`Searching ${pk.players.length} player${pk.players.length === 1 ? "" : "s"}${pk.priced ? ` (the cheapest of that rating, up to ${PER_RATING})` : ""}, one per search: ${pk.players.slice(0, 12).map(p => `${p.name} ${p.r}${p.price ? " ~" + fmt(p.price) : ""}`).join(", ")}${pk.players.length > 12 ? ", \u2026" : ""}.`);
+      const what = `${s.rating ? s.rating + "-rated " : ""}${s.rarity === REGULAR ? "regular" : rarityName(s.rarity)} cards`;
+      if (!s.rating && s.rarity === REGULAR) throw stop("Choose a rating, a special rarity, or both: every regular card on the market is too broad.");
+      let pk = null;
+      if (s.rating) pk = s.rarity === REGULAR ? await pickPlayers(s, run.amount) : await pickSpecials(s, run.amount);
+      if (pk && pk.tooDear) throw stop(`The cheapest of the ${what} (${pk.tooDear.name}) goes for about ${fmt(pk.tooDear.price)}, well above your ${fmt(run.amount)} bid, so there'd be nothing to win. Raise the bid or change the filters.`);
+      if (pk && pk.players.length) {
+        run.players = pk.players; run.pi = 0;
+        log(`Searching ${pk.players.length} card${pk.players.length === 1 ? "" : "s"} (${what}${pk.priced ? `, the cheapest up to ${PER_RATING}` : ""}), one per search: ${pk.players.slice(0, 12).map(p => `${p.name} ${p.r}${p.price ? " ~" + fmt(p.price) : ""}`).join(", ")}${pk.players.length > 12 ? ", \u2026" : ""}.`);
+      } else if (s.rarity !== REGULAR) {
+        // Rarity alone (or no saved list of that rating's cards): EA's rarity filter, one search for all of them.
+        run.players = [{ rarity: s.rarity, name: rarityName(s.rarity) }]; run.pi = 0;
+        log(`Searching every ${rarityName(s.rarity)} card on the market${s.rating ? ` and bidding only on ${s.rating}s` : ""}.`);
+      } else throw stop(`No ${what} found.`);
       run.have = (timed ? await tidy(s) : await readTargets()).length;
       log(`Transfer Targets: ${run.have} of ${run.limit}. Bidding ${fmt(run.amount)} on ${s.rating}-rated cards ending within ${s.maxMinutes} min${timed ? `, for ${s.runMinutes} min` : ""}.`);
       while (!run.stopped) {
@@ -321,7 +357,7 @@
     root = host.attachShadow({ mode: "open" });
     root.innerHTML = `<style>${CSS}</style><button class="fab" hidden>AUTO-BID</button><div class="wrap" hidden></div>`;
     fab = root.querySelector(".fab");
-    fab.addEventListener("click", () => { root.querySelector(".wrap").hidden = false; draw(); });
+    fab.addEventListener("click", () => { root.querySelector(".wrap").hidden = false; draw(); loadRarities().then(() => draw()).catch(() => {}); });
     const wrap = root.querySelector(".wrap");
     wrap.addEventListener("click", e => {
       const t = e.target.closest("[data-a]");
@@ -334,7 +370,7 @@
       const t = e.target, s = loadS();
       if (!t.dataset.f) return;
       s[t.dataset.f] = t.tagName === "SELECT" ? t.value : Number(t.value);
-      if (t.dataset.f === "rating") s.ratingSet = true;
+      if (t.dataset.f === "rating") { s.ratingSet = true; s.rating = Number(t.value) || 0; }
       saveS(s);
     });
   }
@@ -351,7 +387,8 @@
     wrap.innerHTML = `<div class="card">
       <div class="row"><div><h2>Auto-bid</h2><div class="mut small">Bids your amount on cards ending soonest, until your Transfer Targets are full. With "Run for", it keeps going: clears outbid and lost cards, sends won cards on, and bids again until the time is up. It never bids more than your amount and never uses Buy Now. Bids hold your coins until you're outbid.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       <div class="f">
-        <label>Rating <input type="number" data-f="rating" value="${s.rating}" min="45" max="99" ${going ? "disabled" : ""}></label>
+        <label>Rating <input type="number" data-f="rating" value="${s.rating || ""}" min="45" max="99" placeholder="any" ${going ? "disabled" : ""}></label>
+        <label>Rarity <select data-f="rarity" ${going ? "disabled" : ""}><option value="0" ${s.rarity === 0 ? "selected" : ""}>Regular</option>${(rarities || []).map(([k, n]) => `<option value="${k}" ${s.rarity === k ? "selected" : ""}>${esc(n)}</option>`).join("")}${rarities ? "" : (s.rarity ? `<option value="${s.rarity}" selected>${esc(rarityName(s.rarity))}</option>` : "")}</select></label>
         <label>Bid <input type="number" data-f="amount" value="${s.amount}" min="150" step="50" ${going ? "disabled" : ""}> coins</label>
         <label>Ending within <input type="number" data-f="maxMinutes" value="${s.maxMinutes}" min="1" max="60" ${going ? "disabled" : ""}> min</label>
         <label>Spend limit <input type="number" data-f="maxCoins" value="${s.maxCoins}" min="0" step="1000" ${going ? "disabled" : ""}> coins (0 = none)</label>

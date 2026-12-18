@@ -108,6 +108,13 @@ The exact optimiser is [GLPK](https://www.gnu.org/software/glpk/) (WebAssembly b
 
 On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an **AUTO-BID** button appears. Choose a rating, your bid amount, how soon the cards must end (e.g. within 5 minutes) and, optionally, a spend limit, then press **Start**. It bids exactly your amount on cards of that rating where that's a valid bid and their Buy Now is above it (it never uses Buy Now), skipping cards you're already winning, until your Transfer Targets are full (50). Press **Stop** at any time.
 
+**Filters.** Rating and rarity, in any combination except neither:
+- **Rating only** (Rarity: Regular): regular cards of that rating, as below.
+- **Rarity only** (e.g. Team of the Week, no rating): one search covers every card of that rarity on the market (EA's rarity filter works), soonest-ending first, including cards nobody has bid on.
+- **Rating + rarity** (e.g. 87 TOTW): those exact cards, from the card list the Gallery Sync saves, cheapest first by FUTNEXT price, searched one per search.
+
+The rarity list uses EA's own names (Team of the Week, Thunderstruck, Future Stars...) for every rarity in that saved card list.
+
 **How it finds the rating.** EA's search ignores its rating filter, and a search for a list of cards only searches the first one. So it works like FUTNEXT's rating search: it takes the regular cards of that rating from EA's own player list (players.json; Icons and Heroes left out), keeps the cheapest few by FUTNEXT price (up to 8, those worth at most about 1.6x your bid), and searches them one player per search, in rotation, soonest-ending first. Each search finds that player's cards whether or not anyone has bid on them. If even the cheapest player of that rating costs far more than your bid, it says so instead of searching.
 
 **Run for N minutes** (timed mode): it keeps going for the time you set. Every 20-30 seconds it checks your Transfer Targets, clears cards you've been outbid on or lost, sends won cards to your club (duplicates to the transfer list), the transfer list or unassigned (if a pile is full, the next one), and bids again while there's room. When the time is up it places no new bids, waits for its last ones to finish, tidies up, and stops. A spend limit caps coins won plus coins held in bids.
