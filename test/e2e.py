@@ -940,7 +940,28 @@ with sync_playwright() as p:
             xp.evaluate("() => { window.__gxApi.marketCards = window.__keepMC; }")
             assert len(reg87) == 2 and all(x["rareflag"] == 0 and x["rating"] == 87 for x in reg87), (reg87, log6[:6])
             assert any("Leaving out Hero Guy" in l for l in log6), log6[:8]
-            print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch; a Hero in a Regular search is dropped after one look")
+            # By player name: the Player box suggests names; picking one bids on that player's cards only.
+            xp.evaluate("""() => { window.__gxPlayers = window.__market2.map(x => ({ id: x.definitionId, r: x.rating, name: x.definitionId === 601 ? 'Target Player' : 'Other ' + x.definitionId })); }""")
+            xp.evaluate("""() => localStorage.setItem('gx-bid-v1', JSON.stringify({ rating: 0, rarity: 0, quality: 'any', amount: 400, maxMinutes: 5, maxCoins: 0, runMinutes: 0, ratingSet: true }))""")
+            bh.locator(".fab").click()
+            pl = bh.locator("input.pl")
+            pl.fill("targ")
+            xp.wait_for_timeout(300)
+            opts = bh.locator("#gx-bid-pl option").evaluate_all("os => os.map(o => o.value)")
+            assert "Target Player (87)" in opts, opts
+            pl.fill("Target Player (87)")
+            xp.wait_for_timeout(300)
+            assert xp.evaluate("JSON.parse(localStorage.getItem('gx-bid-v1')).playerId") == 601
+            bh.locator("button[data-a=close]").click()
+            xp.evaluate("() => { window.__watch = []; window.__bids = []; }")
+            bh.locator(".fab").click(); bh.locator("button[data-a=start]").click()
+            for _ in range(600):
+                if xp.evaluate("!!(window.__gxBid.state() && window.__gxBid.state().done)"): break
+                xp.wait_for_timeout(100)
+            bh.locator("button[data-a=close]").click()
+            byname = xp.evaluate("window.__bids.map(b => window.__market2.find(x => x._auction.tradeId === b[0]).definitionId)")
+            assert byname == [601], (byname, xp.evaluate("window.__gxBid.state().log.slice(0, 5)"))
+            print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch; a Hero in a Regular search is dropped after one look; by player name, it suggests the name and bids only on that player")
         ext.close()
 
 if errors:

@@ -113,6 +113,8 @@ On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an 
 - **Run for 0:** it stops when your targets are full.
 - **Run for N minutes:** when your targets are full, it deals with whatever has finished straight away (clears expired cards, sends won cards to your club, transfer list or unassigned) and carries on bidding into the space; if nothing has finished yet, it looks again every 15-20 seconds. When the time is up it places no new bids, waits for its last ones to finish, tidies up, and stops. A spend limit caps coins won plus coins held in bids.
 
+**By player.** Type a name in **Player** (suggestions come from EA's full player list, Icons included; accents don't matter) and pick one. It then bids only on that player: Rarity **Regular** is their base card (an Icon's or Hero's base card too), a special rarity is that version, **Any** is every version it knows (the special versions come from the Gallery Sync's card list), and a rating narrows it to versions with that rating. Each version is searched on its own, so cards with no bids are found too.
+
 **Filters.** Rating, quality (bronze, silver, gold) and rarity, in any mix that narrows things down (not all three left open):
 - **Rating** (Rarity: Regular or Any): the regular cards of that rating, as below.
 - **Rating + a special rarity** (e.g. 87 TOTW): those exact cards, from the card list the Gallery Sync saves, cheapest first by FUTNEXT price, searched one per search.

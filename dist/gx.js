@@ -4398,6 +4398,34 @@ window.GallerySolver = (${solverSrc})(window);
     const pj = await (await fetch(url)).json();
     return (pj.Players || []).map(p => ({ id: p.id, r: p.r, name: [p.f, p.l].filter(Boolean).join(" ") || p.c || "" }));
   }
+  // Every player by name (EA's list, Icons included) for the Player box.
+  let index = null;
+  async function playerIndex() {
+    if (index) return index;
+    if (Array.isArray(window.__gxPlayers)) return (index = window.__gxPlayers.map(p => Object.assign({ key: (p.name || "").toLowerCase() }, p)));
+    const url = performance.getEntriesByType("resource").map(e => e.name).find(n => /\/items\/web\/players\.json/.test(n));
+    if (!url) return [];
+    const pj = await (await fetch(url)).json();
+    const fold = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    index = [...(pj.Players || []), ...(pj.LegendsPlayers || [])].map(p => {
+      const full = [p.f, p.l].filter(Boolean).join(" "), name = p.c || full;
+      return { id: p.id, r: p.r, name, key: fold(name + " " + full) };
+    });
+    return index;
+  }
+  const labelOf = p => `${p.name} (${p.r})`;
+  // A chosen player: their regular card, or their special versions from the Gallery Sync's card list.
+  async function pickPlayer(s) {
+    const api = A(), mc = api.marketCards ? await api.marketCards() : [];
+    const versions = mc.filter(c => Number(c.playerId || c.assetId) === s.playerId || Number(c.defId || c.id) === s.playerId)
+      .map(c => ({ id: Number(c.defId || c.id), r: c.rating, rareflag: c.rareflag, name: s.playerName }));
+    const base = { id: s.playerId, r: s.playerRating || 0, rareflag: REGULAR, name: s.playerName };
+    if (!versions.some(v => v.id === base.id)) versions.unshift(base);
+    let list = s.rarity === ANY ? versions : versions.filter(v => (s.rarity === REGULAR ? v.id === base.id : v.rareflag === s.rarity));
+    if (s.rating) list = list.filter(v => !v.r || v.r === s.rating);
+    if (s.quality !== "any") list = list.filter(v => !v.r || tierOf(v.r) === s.quality);
+    return list;
+  }
   // Rating + a special rarity: those exact cards (from the Gallery Sync's card list), cheapest first.
   async function pickSpecials(s, amount) {
     const api = A();
@@ -4580,7 +4608,7 @@ window.GallerySolver = (${solverSrc})(window);
       // A player whose cards all turn out to be another rarity (a Hero or Icon in a Regular search, say: EA's
       // player list doesn't mark them, and without a Gallery Sync on this device nothing else does) is left
       // out for the rest of the run.
-      if (player.id != null && s.rarity >= 0 && items.every(i => i.definitionId === player.id && i.rareflag != null && i.rareflag !== s.rarity)) {
+      if (player.id != null && s.rarity >= 0 && !(s.playerId && s.rarity === REGULAR) && items.every(i => i.definitionId === player.id && i.rareflag != null && i.rareflag !== s.rarity)) {
         run.players = run.players.filter(p => p !== player);
         run.pi = run.players.length ? run.pi % run.players.length : 0;
         log(`Leaving out ${player.name}: that card is ${rarityName(items[0].rareflag)}, not ${s.rarity === REGULAR ? "Regular" : rarityName(s.rarity)}.`);
@@ -4600,7 +4628,7 @@ window.GallerySolver = (${solverSrc})(window);
         if (a.expires <= 0 || run.seen.has(a.tradeId) || (a.tradeState && a.tradeState !== "active")) continue;
         if (a.bidState === "highest" || is(a, "isHighestBid")) continue; // already ours
         if (s.rating && it.rating !== s.rating) continue;
-        if (s.rarity >= 0 && it.rareflag != null && it.rareflag !== s.rarity) continue;
+        if (s.rarity >= 0 && it.rareflag != null && it.rareflag !== s.rarity && !(s.playerId && s.rarity === REGULAR && it.definitionId === s.playerId)) continue; // a chosen player's own base card counts as "Regular" (Icons and Heroes too)
         if (s.quality !== "any" && it.rating && tierOf(it.rating) !== s.quality) continue;
         if (nextBid(a) > run.amount) continue; // your amount wouldn't be a valid bid any more
         if (a.buyNowPrice > 0 && a.buyNowPrice <= run.amount) continue; // that would be a Buy Now: never
@@ -4625,13 +4653,20 @@ window.GallerySolver = (${solverSrc})(window);
       mine: new Set(), liveMine: 0, lastTidy: 0 };
     draw();
     try {
-      const what = `${s.rating ? s.rating + "-rated " : ""}${s.quality !== "any" ? s.quality + " " : ""}${s.rarity === ANY ? "" : s.rarity === REGULAR ? "regular " : rarityName(s.rarity) + " "}cards`;
-      if (!s.rating && s.rarity <= REGULAR && s.quality === "any") throw stop("Choose a rating, a quality (bronze, silver or gold), a special rarity, or a mix: every card on the market is too broad.");
+      const what = `${s.playerId ? s.playerName + " " : ""}${s.rating ? s.rating + "-rated " : ""}${s.quality !== "any" ? s.quality + " " : ""}${s.rarity === ANY ? "" : s.rarity === REGULAR ? "regular " : rarityName(s.rarity) + " "}cards`;
+      if (s.playerId) {
+        const list = await pickPlayer(s);
+        if (!list.length) throw stop(`No ${what.replace(/ cards$/, "")} version of ${s.playerName} found${s.rarity > REGULAR ? " in the Gallery Sync's card list (sync the Gallery if it's new)" : ""}.`);
+        run.players = list; run.pi = 0;
+        log(`Searching ${s.playerName}: ${list.length} version${list.length === 1 ? "" : "s"} (${list.map(v => `${v.r || "?"} ${v.id === s.playerId ? "regular" : rarityName(v.rareflag)}`).join(", ")}), one per search.`);
+      } else if (!s.rating && s.rarity <= REGULAR && s.quality === "any") throw stop("Choose a rating, a quality (bronze, silver or gold), a special rarity, or a mix: every card on the market is too broad.");
       if (s.rating && s.quality !== "any" && tierOf(s.rating) !== s.quality) throw stop(`A ${s.rating} is ${tierOf(s.rating)}, not ${s.quality}: set Quality to Any or ${tierOf(s.rating)}.`);
       let pk = null;
-      if (s.rating) pk = s.rarity <= REGULAR ? await pickPlayers(s, run.amount) : await pickSpecials(s, run.amount);
+      if (s.playerId) pk = { players: run.players, priced: false, chosen: true };
+      else if (s.rating) pk = s.rarity <= REGULAR ? await pickPlayers(s, run.amount) : await pickSpecials(s, run.amount);
       if (pk && pk.tooDear) throw stop(`The cheapest of the ${what} (${pk.tooDear.name}) goes for about ${fmt(pk.tooDear.price)}, well above your ${fmt(run.amount)} bid, so there'd be nothing to win. Raise the bid or change the filters.`);
-      if (pk && pk.players.length) {
+      if (pk && pk.chosen) { /* already planned */ }
+      else if (pk && pk.players.length) {
         run.players = pk.players; run.pi = 0;
         log(`Searching ${pk.players.length} card${pk.players.length === 1 ? "" : "s"} (${what}${pk.priced ? `, the cheapest up to ${PER_RATING}` : ""}), one per search: ${pk.players.slice(0, 12).map(p => `${p.name} ${p.r}${p.price ? " ~" + fmt(p.price) : ""}`).join(", ")}${pk.players.length > 12 ? ", \u2026" : ""}.`);
       } else if (!s.rating || s.rarity > REGULAR) {
@@ -4708,11 +4743,29 @@ window.GallerySolver = (${solverSrc})(window);
       const t = e.target.closest("[data-a]");
       if (!t) { if (e.target === wrap) closePanel(); return; }
       if (t.dataset.a === "close") closePanel();
+      else if (t.dataset.a === "clearpl") { const s = loadS(); delete s.playerId; delete s.playerName; delete s.playerRating; saveS(s); draw(); }
       else if (t.dataset.a === "start") start();
       else if (t.dataset.a === "stop" && run) { run.stopped = true; log("Stopping\u2026"); }
     });
+    // Player box: suggest as you type; a suggestion picked (or typed exactly) sets the player.
+    wrap.addEventListener("input", async e => {
+      const t = e.target;
+      if (!t.classList || !t.classList.contains("pl")) return;
+      const q = t.value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const all = await playerIndex();
+      const hit = all.find(p => labelOf(p) === t.value);
+      if (hit) { const s = loadS(); Object.assign(s, { playerId: hit.id, playerName: hit.name, playerRating: hit.r }); saveS(s); return; }
+      const dl = root.querySelector("#gx-bid-pl");
+      if (!dl || q.length < 2) return;
+      const m = all.filter(p => p.key.includes(q)).sort((a, b) => b.r - a.r).slice(0, 30);
+      dl.innerHTML = m.map(p => `<option value="${esc(labelOf(p))}"></option>`).join("");
+    });
     wrap.addEventListener("change", e => {
       const t = e.target, s = loadS();
+      if (t.classList && t.classList.contains("pl")) {
+        if (!t.value.trim()) { delete s.playerId; delete s.playerName; delete s.playerRating; saveS(s); draw(); }
+        return;
+      }
       if (!t.dataset.f) return;
       s[t.dataset.f] = t.tagName === "SELECT" ? t.value : Number(t.value);
       if (t.dataset.f === "rating") { s.ratingSet = true; s.rating = Number(t.value) || 0; }
@@ -4732,6 +4785,7 @@ window.GallerySolver = (${solverSrc})(window);
     wrap.innerHTML = `<div class="card">
       <div class="row"><div><h2>Auto-bid</h2><div class="mut small">Bids your amount on cards ending soonest until your Transfer Targets are full (no re-bidding). With "Run for", when targets are full it waits for auctions to finish, clears the expired cards, sends won cards on, and carries on bidding until the time is up. It never uses Buy Now. Bids hold your coins until you're outbid.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       <div class="f">
+        <label style="grid-column:span 2">Player <input type="text" class="pl" list="gx-bid-pl" value="${esc(s.playerId ? labelOf({ name: s.playerName, r: s.playerRating }) : "")}" placeholder="any (type a name)" style="width:220px" ${going ? "disabled" : ""}><datalist id="gx-bid-pl"></datalist>${s.playerId && !going ? `<button class="btn" data-a="clearpl" style="padding:3px 8px">\u2715</button>` : ""}</label>
         <label>Rating <input type="number" data-f="rating" value="${s.rating || ""}" min="45" max="99" placeholder="any" ${going ? "disabled" : ""}></label>
         <label>Quality <select data-f="quality" ${going ? "disabled" : ""}>${["any", "bronze", "silver", "gold"].map(q => `<option value="${q}" ${s.quality === q ? "selected" : ""}>${q[0].toUpperCase() + q.slice(1)}</option>`).join("")}</select></label>
         <label>Rarity <select data-f="rarity" ${going ? "disabled" : ""}><option value="-1" ${s.rarity === ANY ? "selected" : ""}>Any</option><option value="0" ${s.rarity === 0 ? "selected" : ""}>Regular</option>${(rarities || []).map(([k, n]) => `<option value="${k}" ${s.rarity === k ? "selected" : ""}>${esc(n)}</option>`).join("")}${rarities ? "" : (s.rarity ? `<option value="${s.rarity}" selected>${esc(rarityName(s.rarity))}</option>` : "")}</select></label>
