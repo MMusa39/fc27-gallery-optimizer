@@ -802,6 +802,53 @@ with sync_playwright() as p:
             assert len(got) == 10 and sorted(got) == sorted(want), (sorted(got), sorted(want))
             sb.locator("button[data-a=close]").click()
             print(f"ok  SBC solver, brick challenge (5 silver + 5 bronze): uses the lowest-rated free cards {sorted(got)}, keeping better ones")
+            # Auto-bid on a simulated market: bids exactly the amount, only on fitting cards, stops when targets are full.
+            assert not xp.evaluate("window.__bought")  # nothing above ever bid
+            xp.evaluate("""() => {
+              window.__gxBidGapMs = 5;
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              let n = 0; const L = [];
+              const add = (rating, expires, currentBid, startingBid, buyNowPrice, bidState) => L.push({ id: 9000 + n, definitionId: 500 + n, rating,
+                _auction: { tradeId: 70000 + (n++), expires, currentBid, startingBid, buyNowPrice, bidState: bidState || 'none' } });
+              add(82, 30, 0, 200, 1000);          // yes
+              add(82, 60, 0, 600, 1000);          // starts above 400: no
+              add(82, 90, 350, 150, 1000);        // next bid 400: yes
+              add(82, 100, 0, 200, 400);          // Buy Now 400 = amount: never
+              add(83, 120, 0, 200, 1000);         // wrong rating: no
+              add(82, 130, 0, 200, 1000, 'highest'); // already ours: no
+              for (let k = 0; k < 12; k++) add(82, 150 + k * 10, 0, 150, 1100); // yes, until targets are full
+              add(82, 900, 0, 150, 1100);         // ends in 15 min: beyond 5 min
+              window.__market = L; window.__bids = []; window.__targets = 1;
+              S.Item.searchTransferMarket = (c, page) => {
+                const ok = L.filter(x => x.rating >= c.ovrMin && x.rating <= c.ovrMax && (x._auction.currentBid || x._auction.startingBid) <= c.maxBid)
+                  .sort((a, b) => a._auction.expires - b._auction.expires);
+                return obs({ success: true, status: 200, data: { items: ok.slice((page - 1) * 20, page * 20) } });
+              };
+              S.Item.requestWatchedItems = () => obs({ success: true, status: 200, response: { items: Array(window.__targets).fill({}) } });
+              S.Item.bid = (it, amount) => { window.__bids.push([it._auction.tradeId, amount]); window.__targets++; return obs({ success: true, status: 200 }); };
+              window.repositories = window.repositories || {}; repositories.Item = { getPileSize: () => 6 };
+              localStorage.setItem('gx-bid-v1', JSON.stringify({ minRating: 82, maxRating: 82, level: 'gold', rarity: 'any', amount: 400, maxMinutes: 5, maxCoins: 0 }));
+              window.UTTransfersHubViewController = function () {};
+              UTTransfersHubViewController.prototype.viewDidAppear = function () {};
+              UTTransfersHubViewController.prototype.viewWillDisappear = function () {};
+            }""")
+            xp.wait_for_timeout(1600)
+            xp.evaluate("window.__hub = new UTTransfersHubViewController(); window.__hub.viewDidAppear()")
+            bh = xp.locator("#gx-bid-host")
+            bh.locator(".fab").wait_for(state="visible", timeout=3000)
+            bh.locator(".fab").click()
+            bh.locator("button[data-a=start]").click()
+            for _ in range(600):
+                if xp.evaluate("!!(window.__gxBid.state() && window.__gxBid.state().done)"): break
+                xp.wait_for_timeout(100)
+            assert "Transfer Targets are full" in xp.evaluate("window.__gxBid.state().log[0]"), xp.evaluate("window.__gxBid.state().log")
+            bids = xp.evaluate("window.__bids")
+            ids = [b[0] for b in bids]
+            assert all(b[1] == 400 for b in bids) and len(bids) == 5, bids                      # 1 already there + 5 = 6
+            assert ids[:2] == [70000, 70002] and not ({70001, 70003, 70004, 70005} & set(ids)), ids
+            assert 70018 not in ids  # the 15-minute card
+            bh.locator("button[data-a=close]").click()
+            print(f"ok  auto-bid: bid exactly 400 on {len(bids)} fitting cards ending soonest (skipped too-high bids, Buy Now at the amount, other ratings, ones already ours, ones ending later), stopped when targets were full")
         ext.close()
 
 if errors:

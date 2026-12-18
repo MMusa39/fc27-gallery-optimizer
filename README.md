@@ -104,6 +104,12 @@ Open an SBC in the Web App and click the blue **SBC SOLVER** button. It adapts t
 
 The exact optimiser is [GLPK](https://www.gnu.org/software/glpk/) (WebAssembly build from [glpk.js](https://github.com/jvail/glpk.js), in `vendor/glpk/`). Its JavaScript is part of `dist/gx.js` and its `glpk.wasm` downloads from this repository the first time you solve, so it updates like everything else and works from the phone bookmark too.
 
+## Auto-bid
+
+On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an **AUTO-BID** button appears. Choose a rating (or range), quality, rarity, your bid amount, how soon the cards must end (e.g. within 5 minutes) and, optionally, a cap on the total coins held in bids, then press **Start**. It searches the cards ending soonest and bids exactly your amount on those where that's a valid bid and their Buy Now price is above it (it never uses Buy Now), skipping cards you're already winning, until your Transfer Targets are full (50). Press **Stop** at any time.
+
+EA doesn't allow automated trading and watches for it. It paces itself (2-4 s between searches, 1-2 s between bids), stops at the first captcha, coins or permission error, and stops after 400 searches. Bids hold your coins until you're outbid.
+
 ## Where the Gallery history comes from
 
 EA attaches an `isCollected` flag to every item it sends: true means that card version is in your Gallery history. The Web App ignores the flag, so the extension copies it onto each item as it loads. **Sync Gallery history** then runs the Web App's concept-player search over every player definition in the game and keeps the results marked `isCollected`.
