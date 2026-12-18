@@ -192,6 +192,7 @@
   async function tidy(s) {
     run.lastTidy = Date.now();
     const items = await readTargets();
+    tally(items);
     const won = [], drop = [], keep = [];
     for (const it of items) {
       const a = auction(it);
@@ -206,14 +207,30 @@
       if (r && r.success) log(`Cleared ${drop.length} expired card${drop.length === 1 ? "" : "s"} from your targets.`);
       else { keep.push(...drop); log(`Couldn't clear expired cards (status ${errOf(r)}).`); }
     }
-    if (won.length) {
-      for (const it of won) run.spent += (auction(it) || {}).currentBid || 0;
-      run.won += won.length;
-      keep.push(...await sendWon(won, s.sendTo));
-    }
+    if (won.length) keep.push(...await sendWon(won, s.sendTo));
     count(keep);
     return keep;
   }
+  // Won and lost tally for this run's bids (and an all-time total kept in this browser).
+  const TALLY = "gx-bid-tally-v1";
+  const allTime = () => { try { return Object.assign({ won: 0, lost: 0, spent: 0 }, JSON.parse(localStorage.getItem(TALLY) || "{}")); } catch (_) { return { won: 0, lost: 0, spent: 0 }; } };
+  function addAllTime(k, n) { const t = allTime(); t[k] += n; try { localStorage.setItem(TALLY, JSON.stringify(t)); } catch (_) {} }
+  function tally(items) {
+    for (const it of items) {
+      const a = auction(it);
+      if (!a || !run.mine.has(a.tradeId)) continue;
+      if (is(a, "isWon")) {
+        if (run.wonIds.has(a.tradeId)) continue;
+        run.wonIds.add(a.tradeId); run.spent += a.currentBid || 0;
+        addAllTime("won", 1); addAllTime("spent", a.currentBid || 0);
+        log(`Won ${cardName(it)} for ${fmt(a.currentBid || 0)}.`);
+      } else if ((is(a, "isExpired") || is(a, "isClosedTrade")) && !run.lostIds.has(a.tradeId) && !run.wonIds.has(a.tradeId)) {
+        run.lostIds.add(a.tradeId); addAllTime("lost", 1);
+      }
+    }
+    run.won = run.wonIds.size; run.lost = run.lostIds.size;
+  }
+  function gaveUp(it) { const a = auction(it); if (a && run.mine.has(a.tradeId) && !run.lostIds.has(a.tradeId)) { run.lostIds.add(a.tradeId); addAllTime("lost", 1); run.lost = run.lostIds.size; } }
   // Coins held in bids you're winning, and how many of this run's bids are still running.
   function count(items) {
     const live = it => { const a = auction(it); return a && is(a, "isActiveTrade"); };
@@ -311,11 +328,13 @@
   async function recheck(s) {
     run.lastCheck = Date.now();
     const items = await readTargets();
+    tally(items);
     const drop = [], keep = [];
     let outbid = 0, again = 0;
     for (const it of items) {
       const a = auction(it);
       if (!a || run.stopped || !run.mine.has(a.tradeId) || !(is(a, "isActiveTrade") && is(a, "isOutbid"))) { keep.push(it); continue; }
+      if (!cycling()) { outbid++; keep.push(it); continue; } // Fixed amount: no re-bids, just following
       outbid++;
       const next = nextBid(a) > run.amount ? nextBid(a) : cycleBid(a);
       if (a.expires > 0 && next <= run.amount && !(a.buyNowPrice > 0 && a.buyNowPrice <= next) && !capped(s, next)) {
@@ -323,6 +342,7 @@
         keep.push(it);
       } else if (next > run.amount) {
         log(`Outbid past your ${fmt(run.amount)} max on ${cardName(it)}; removing it from your targets.`);
+        gaveUp(it);
         drop.push(it);
       } else keep.push(it);
     }
@@ -334,7 +354,7 @@
     count(keep);
     run.have = keep.length;
     run.checks = (run.checks || 0) + 1;
-    log(`Checked targets: winning ${run.winning}${outbid ? `, outbid on ${outbid} (bid again on ${again}${drop.length ? `, ${drop.length} past your max removed` : ""})` : ", none outbid"}.`);
+    log(`Checked targets: winning ${run.winning}${outbid ? `, outbid on ${outbid}${cycling() ? ` (bid again on ${again}${drop.length ? `, ${drop.length} past your max removed` : ""})` : ""}` : ", none outbid"}; won ${run.won} so far.`);
     return keep;
   }
   // Cycle mode: run the check if it's due (about every 15 s), wherever the bidder is.
@@ -418,7 +438,7 @@
     const timed = s.runMinutes > 0;
     run = { done: false, stopped: false, log: [], bids: 0, held: 0, spent: 0, won: 0, winning: 0, searches: 0, errors: 0, s, timed,
       amount: validBid(s.amount), seen: new Set(), limit: targetsLimit(), have: 0, until: timed ? Date.now() + s.runMinutes * 60e3 : 0,
-      mine: new Set(), liveMine: 0, lastTidy: 0, lastCheck: 0, rebids: 0 };
+      mine: new Set(), liveMine: 0, lastTidy: 0, lastCheck: 0, rebids: 0, wonIds: new Set(), lostIds: new Set(), lost: 0 };
     draw();
     try {
       const what = `${s.playerId ? s.playerName + " " : ""}${s.rating ? s.rating + "-rated " : ""}${s.quality !== "any" ? s.quality + " " : ""}${s.rarity === ANY ? "" : s.rarity === REGULAR ? "regular " : rarityName(s.rarity) + " "}cards`;
@@ -455,11 +475,11 @@
           if (placed) run.saidNothing = false;
           if (run.have < run.limit && !capped(s)) continue; // room for more: keep searching
         }
-        if (!timed && !cycling()) throw stop(capped(s) ? CAP_MSG(s) : "Transfer Targets are full.");
         if (!timed) {
-          // Cycle mode without "Run for": keep following its bids (re-bidding when outbid) until they've all finished.
-          if (!run.liveMine && Date.now() - run.lastCheck < 2000) throw stop(capped(s) ? CAP_MSG(s) + " All bids have finished." : "Transfer Targets are full and all your bids have finished.");
-          if (!run.saidFollow) { run.saidFollow = true; log(`${capped(s) ? "Spend limit reached" : "Targets full"}: following your ${run.liveMine} live bid${run.liveMine === 1 ? "" : "s"}, re-bidding when outbid, until they finish.`); }
+          // Without "Run for": no new cards; follow its bids (re-bidding when outbid, in Cycle mode) until they've
+          // all finished, keeping the won/lost tally.
+          if (!run.liveMine && Date.now() - run.lastCheck < 2000) throw stop(`${capped(s) ? CAP_MSG(s) + " All bids have finished." : "Transfer Targets are full and all your bids have finished."} Won ${run.won} of ${run.bids}.`);
+          if (!run.saidFollow) { run.saidFollow = true; log(`${capped(s) ? "Spend limit reached" : "Targets full"}: following your ${run.liveMine} live bid${run.liveMine === 1 ? "" : "s"}${cycling() ? ", re-bidding when outbid," : ""} until they finish, to count what's won.`); }
           if (run.lastCheck) await sleep(gap(13000, 17000));
           if (run.stopped) break;
           await recheck(s);
@@ -469,7 +489,7 @@
         // (clear expired cards, send wins on) and carry on bidding into the space; if nothing has finished yet,
         // look again in 15-20 s.
         if (bidding && capped(s) && !run.saidCap) { run.saidCap = true; log(CAP_MSG(s) + " No new bids; still tidying."); }
-        if (!bidding && !run.liveMine && Date.now() - run.lastTidy < 2000) throw stop("Time's up: all bids have finished and your targets are tidied.");
+        if (!bidding && !run.liveMine && Date.now() - run.lastTidy < 2000) throw stop(`Time's up: all bids have finished and your targets are tidied. Won ${run.won} of ${run.bids}.`);
         if (cycling() && Date.now() - run.lastCheck > 13000) await recheck(s);
         if (run.nothingFreed) {
           if (!run.saidWait) { run.saidWait = true; log(!bidding ? `Time's up: no new bids. Following your ${run.liveMine} live bid${run.liveMine === 1 ? "" : "s"} until they finish.` : `Targets full (${run.have}/${run.limit}) and nothing has finished yet; checking again shortly.`); }
@@ -506,6 +526,7 @@
     input,select{background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px;font:inherit}input{width:76px}
     .note{background:#2a2108;border:1px solid #5a4510;color:#ffe2a0;border-radius:10px;padding:9px 12px;margin-top:12px;font-size:13px}
     .stats{display:flex;gap:16px;margin-top:12px}.stats b{display:block;font-size:18px}
+    .x{background:none;border:0;color:#ff9b9b;cursor:pointer;font-size:12px;padding:0 4px}
     pre{background:#08111d;border:1px solid #1c2b42;border-radius:10px;padding:10px;max-height:220px;overflow:auto;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;margin-top:10px}
   `;
   function ensure() {
@@ -522,6 +543,7 @@
       const t = e.target.closest("[data-a]");
       if (!t) { if (e.target === wrap) closePanel(); return; }
       if (t.dataset.a === "close") closePanel();
+      else if (t.dataset.a === "resettally") { try { localStorage.removeItem(TALLY); } catch (_) {} draw(); }
       else if (t.dataset.a === "clearpl") { const s = loadS(); delete s.playerId; delete s.playerName; delete s.playerRating; saveS(s); draw(); }
       else if (t.dataset.a === "start") start();
       else if (t.dataset.a === "stop" && run) { run.stopped = true; log("Stopping\u2026"); }
@@ -577,7 +599,8 @@
         <label>Send won cards to <select data-f="sendTo" ${going ? "disabled" : ""}>${sel("sendTo", "club", "Club (duplicates: transfer list)")}${sel("sendTo", "transfer", "Transfer list")}${sel("sendTo", "unassigned", "Unassigned")}</select></label>
       </div>
       <div class="note">EA doesn't allow automated trading and watches for it: expect a captcha or a temporary transfer-market ban if it's used a lot. It paces itself (2\u20134 s between searches, 1\u20132 s between bids), stops at the first captcha or error, and stops after ${MAX_SEARCHES} searches.</div>
-      ${run ? `<div class="stats"><div><span class="mut small">Cards bid on</span><b>${run.bids}</b></div>${run.s.mode === "cycle" ? `<div><span class="mut small">Re-bids</span><b>${run.rebids || 0}</b></div>` : ""}<div><span class="mut small">Winning now</span><b>${run.winning || 0}</b></div>${run.timed ? `<div><span class="mut small">Won</span><b>${run.won}</b></div><div><span class="mut small">Spent on wins</span><b>${fmt(run.spent)}</b></div>` : ""}<div><span class="mut small">Held in bids</span><b>${fmt(run.held)}</b></div><div><span class="mut small">Searches</span><b>${run.searches}</b></div>${run.timed && !run.done ? `<div><span class="mut small">Time left</span><b>${Math.max(0, Math.ceil((run.until - Date.now()) / 60e3))} min</b></div>` : ""}</div>` : ""}
+      ${run ? `<div class="stats"><div><span class="mut small">Cards bid on</span><b>${run.bids}</b></div>${run.s.mode === "cycle" ? `<div><span class="mut small">Re-bids</span><b>${run.rebids || 0}</b></div>` : ""}<div><span class="mut small">Winning now</span><b>${run.winning || 0}</b></div><div><span class="mut small">Won</span><b>${run.won || 0}</b></div><div><span class="mut small">Lost</span><b>${run.lost || 0}</b></div><div><span class="mut small">Spent on wins</span><b>${fmt(run.spent || 0)}</b></div><div><span class="mut small">Held in bids</span><b>${fmt(run.held)}</b></div><div><span class="mut small">Searches</span><b>${run.searches}</b></div>${run.timed && !run.done ? `<div><span class="mut small">Time left</span><b>${Math.max(0, Math.ceil((run.until - Date.now()) / 60e3))} min</b></div>` : ""}</div>` : ""}
+      ${(() => { const t = allTime(); return t.won || t.lost ? `<div class="mut small" style="margin-top:8px">All runs in this browser: won <b>${t.won}</b>, lost ${t.lost}, spent ${fmt(t.spent)} coins on wins (average ${fmt(t.won ? t.spent / t.won : 0)}). <button class="x" data-a="resettally">reset</button></div>` : ""; })()}
       <div class="row" style="margin-top:14px"><span class="mut small">${going ? "Running: you can leave this panel open or closed; press Stop any time." : ""}</span><span class="sp"></span>
         ${going ? `<button class="btn stop" data-a="stop">Stop</button>` : `<button class="btn pri" data-a="start">Start</button>`}</div>
       ${run && run.log.length ? `<pre>${esc(run.log.join("\n"))}</pre>` : ""}

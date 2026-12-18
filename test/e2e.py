@@ -895,8 +895,11 @@ with sync_playwright() as p:
             dup_ids = [bids2[i][0] for i in range(2, len(bids2), 3)]
             assert all(p == 5 for (i, p) in moved if i in dup_ids) and all(p == 7 for (i, p) in moved if i not in dup_ids), (moved, dup_ids)
             assert xp.evaluate("window.__watch.length") == 0                                  # everything tidied at the end
+            st = xp.evaluate("(() => { const r = window.__gxBid.state(); return { won: r.won, lost: r.lost, bids: r.bids }; })()")
+            assert st["won"] == len(moved) - 1 and st["won"] + st["lost"] == st["bids"], (st, moved)  # its own bids: every one won or lost (card 1 wasn't its bid)
+            assert f"Won {st['won']} of {st['bids']}" in blog[0], blog[0]
             bh.locator("button[data-a=close]").click()
-            print(f"ok  auto-bid, timed: {len(bids2)} bids of 400; when targets filled, cleared {len(untargeted)} expired cards, sent {len(moved)} won cards on (duplicates to the transfer list); stopped after its last bids finished")
+            print(f"ok  auto-bid, timed: {len(bids2)} bids of 400, tally won {st['won']} / lost {st['lost']}; when targets filled, cleared {len(untargeted)} expired cards, sent {len(moved)} won cards on (duplicates to the transfer list); stopped after its last bids finished")
             # Cycle mode, halfway bids: starts 200, max 400, so it bids 300; refused (someone bid 250 meanwhile), halfway
             # from 250 rounds to 300 again, so it goes a step above, 350; outbid at 350, halfway is 375 -> 400 (the least
             # EA accepts); outbid at 400 (past the max), it removes the card; targets having filled, it then stops.
@@ -935,6 +938,7 @@ with sync_playwright() as p:
             assert [b[1] for b in cb] == [300, 350, 400], (cb, clog[:10])
             assert any("trying 350" in l for l in clog) and any("removing it from your targets" in l for l in clog) and 99001 in xp.evaluate("window.__untargeted"), clog[:10]
             assert "all your bids have finished" in clog[0], clog[:3]
+            assert xp.evaluate("window.__gxBid.state().lost") == 1 and xp.evaluate("window.__gxBid.state().won") == 0
             assert sum("Checked targets:" in l for l in clog) >= 2 and any("outbid on 1 (bid again on 1)" in l for l in clog), clog[:12]
             print("ok  auto-bid, cycle mode: bid halfway (300), refused in a race so tried 350, outbid at 350 so bid 400, past the 400 max so removed it, then stopped")
 
