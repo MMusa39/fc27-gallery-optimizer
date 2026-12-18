@@ -812,6 +812,8 @@ with sync_playwright() as p:
                 _auction: { tradeId: 70000 + (n++), expires, currentBid, startingBid, buyNowPrice, bidState: bidState || 'none' } });
               add(82, 30, 0, 250, 1000);          // yes
               add(82, 60, 0, 600, 1000);          // starts above 400: no
+              add(82, 70, 400, 250, 1000);        // already bid 400: your 400 can't beat it: no
+              add(82, 75, 0, 400, 1000);          // no bids, starts at exactly 400: yes
               add(82, 90, 350, 150, 1000);        // next bid 400: yes
               add(82, 100, 0, 250, 400);          // Buy Now 400 = amount: never
               add(83, 120, 0, 250, 1000);         // wrong rating (EA returns it anyway): no
@@ -833,7 +835,7 @@ with sync_playwright() as p:
               };
               S.Item.requestWatchedItems = () => obs({ success: true, status: 200, response: { items: Array(window.__targets).fill({}) } });
               S.Item.bid = (it, amount) => { window.__bids.push([it._auction.tradeId, amount]); window.__targets++; return obs({ success: true, status: 200 }); };
-              window.repositories = window.repositories || {}; repositories.Item = { getPileSize: () => 6 };
+              window.repositories = window.repositories || {}; repositories.Item = { getPileSize: () => 5 };
               localStorage.setItem('gx-bid-v1', JSON.stringify({ minRating: 82, maxRating: 82, amount: 400, maxMinutes: 5, maxCoins: 0 }));
               window.UTTransfersHubViewController = function () {};
               UTTransfersHubViewController.prototype.viewDidAppear = function () {};
@@ -851,11 +853,12 @@ with sync_playwright() as p:
             assert "Transfer Targets are full" in xp.evaluate("window.__gxBid.state().log[0]"), xp.evaluate("window.__gxBid.state().log")
             bids = xp.evaluate("window.__bids")
             ids = [b[0] for b in bids]
-            assert all(b[1] == 400 for b in bids) and len(bids) == 5, bids                      # 1 already there + 5 = 6
-            assert ids[:2] == [70000, 70002] and not ({70001, 70003, 70004, 70005} & set(ids)), ids
-            assert 70018 not in ids  # the 15-minute card
+            assert all(b[1] == 400 for b in bids) and len(bids) == 4, bids                      # 1 already there + 4 = 5
+            # unbid (30 s), unbid starting at exactly 400, bid 350 (next 400); not: starts 600, already 400, Buy Now 400, an 83, already ours
+            assert ids[:3] == [70000, 70003, 70004] and not ({70001, 70002, 70005, 70006, 70007} & set(ids)), ids
+            assert 70020 not in ids  # the 15-minute card
             bh.locator("button[data-a=close]").click()
-            print(f"ok  auto-bid: bid exactly 400 on {len(bids)} fitting cards ending soonest one player per search like FUTNEXT (skipped too-high bids, Buy Now at the amount, other ratings, ones already ours, ones ending later), stopped when targets were full")
+            print(f"ok  auto-bid: bid exactly 400 on {len(bids)} fitting cards ending soonest, bid on or not, one player per search like FUTNEXT (skipped cards already at 400 or starting above it, Buy Now at the amount, other ratings, ones already ours, ones ending later), stopped when targets were full")
             # Timed auto-bid: clears outbid/lost cards, sends won cards on (duplicates to the transfer list), bids
             # again, and when time's up waits for its last bids, tidies, and stops.
             xp.evaluate("""() => {

@@ -131,7 +131,8 @@
     const c = new UTSearchCriteriaDTO(); // eslint-disable-line no-undef
     c.type = "player";
     if (target.id != null) c.defId = [target.id]; else c.rarities = [target.rarity];
-    c.maxBid = stepBelow(amount);       // current bid low enough that your amount is a valid bid
+    c.maxBid = amount;                  // current bid, or starting price with no bids, up to your amount (each card is
+                                        // checked below: with bids, your amount must beat the current bid by a step)
     c.minBuy = amount + incAt(amount);  // Buy Now above your amount (never a Buy Now)
     return c;
   }
