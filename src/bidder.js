@@ -44,8 +44,15 @@
 
   // ---------- settings ----------
   const KEY = "gx-bid-v1";
-  const defaults = { minRating: 82, maxRating: 82, level: "gold", rarity: "any", amount: 400, maxMinutes: 5, maxCoins: 0, runMinutes: 0, sendTo: "club" };
-  const loadS = () => { try { return Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { return Object.assign({}, defaults); } };
+  const defaults = { rating: 86, amount: 7000, maxMinutes: 5, maxCoins: 0, runMinutes: 0, sendTo: "club" };
+  // One rating at a time (minRating/maxRating are kept equal to it for the code below).
+  const loadS = () => {
+    let s;
+    try { s = Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { s = Object.assign({}, defaults); }
+    if (s.minRating && !s.ratingSet) s.rating = s.minRating; // settings saved by the earlier version
+    s.minRating = s.maxRating = s.rating;
+    return s;
+  };
   const saveS = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (_) {} };
 
   // ---------- EA calls ----------
@@ -59,17 +66,46 @@
     if (!r || !r.success) throw stop("Couldn't read your Transfer Targets" + (r && r.status ? ` (status ${r.status})` : ""));
     return itemsOf(r).length;
   }
-  // EA's search ignores its rating filter, and a list of cards only searches the first one. What it does
-  // honour is quality and price: so search gold (etc.) cards whose current bid (or starting price, with no bids) is between ~60% of your amount
-  // and just under it, with a Buy Now above it. At 86+ prices that's mostly the ratings you want; the rest
-  // are skipped here (it never bids on another rating). One search covers every player.
-  function criteria(s, amount) {
+  // EA's search ignores its rating filter, and a list of cards only searches the first one. So, like
+  // FUTNEXT's rating search: take the players of your rating(s) from EA's own player list (players.json,
+  // regular cards only), keep the cheapest few of each rating (FUTNEXT prices; those are the ones that go
+  // for fodder bids), and search them one player at a time, in rotation. Each search finds that player's
+  // cards whether or not anyone has bid on them yet.
+  const PER_RATING = 8;
+  async function playerList() {
+    if (Array.isArray(window.__gxPlayers)) return window.__gxPlayers; // tests
+    const url = performance.getEntriesByType("resource").map(e => e.name).find(n => /\/items\/web\/players\.json/.test(n));
+    if (!url) throw stop("Couldn't find EA's player list. Reload the Web App and try again.");
+    const pj = await (await fetch(url)).json();
+    return (pj.Players || []).map(p => ({ id: p.id, r: p.r, name: [p.f, p.l].filter(Boolean).join(" ") || p.c || "" }));
+  }
+  async function pickPlayers(s, amount) {
+    const api = A();
+    const special = new Set();
+    try { for (const c of (api.marketCards ? await api.marketCards() : [])) if (c.rareflag === 12 || c.rareflag === 72 || c.icon || c.hero) special.add(Number(c.defId || c.id)); } catch (_) {}
+    const players = (await playerList()).filter(p => p.r >= s.minRating && p.r <= s.maxRating && !special.has(p.id));
+    let prices = {};
+    if (players.length && api.futnextHere && await api.futnextHere()) {
+      try { prices = (await api.getPrices(players.map(p => String(p.id)), (d, n) => log(`Getting prices from FUTNEXT: ${d} of ${n}\u2026`))).prices || {}; } catch (_) {}
+    }
+    const priced = Object.keys(prices).length > 0;
+    const out = [];
+    for (let r = s.minRating; r <= s.maxRating; r++) {
+      const list = players.filter(p => p.r === r).map(p => Object.assign({}, p, { price: prices[p.id] || 0 }));
+      if (!priced) { out.push(...list); continue; } // no prices: search them all
+      const known = list.filter(p => p.price > 0).sort((a, b) => a.price - b.price);
+      const worth = known.filter(p => p.price <= amount * 1.6);
+      if (!worth.length && known.length) return { players: [], priced, tooDear: known[0] };
+      out.push(...worth.slice(0, PER_RATING));
+    }
+    return { players: out, priced };
+  }
+  function criteria(id, amount) {
     const c = new UTSearchCriteriaDTO(); // eslint-disable-line no-undef
     c.type = "player";
-    if (s.level !== "any") c.level = s.level;
-    c.maxBid = stepBelow(amount);
-    c.minBid = Math.min(c.maxBid, validBid(amount * 0.6));
-    c.minBuy = amount + incAt(amount);
+    c.defId = [id];
+    c.maxBid = stepBelow(amount);       // current bid low enough that your amount is a valid bid
+    c.minBuy = amount + incAt(amount);  // Buy Now above your amount (never a Buy Now)
     return c;
   }
   const auction = it => { try { return it._auction || it.getAuctionData(); } catch (_) { return null; } };
@@ -143,13 +179,22 @@
   // One pass over the cards ending soonest: bids on every fitting one until targets are full.
   // Returns true if it placed any bid.
   async function bidPass(s) {
+    let bid = false;
+    for (let k = 0; k < run.players.length && !run.stopped && run.have < run.limit; k++) {
+      const p = run.players[run.pi];
+      run.pi = (run.pi + 1) % run.players.length;
+      if (await bidPlayer(s, p)) bid = true;
+    }
+    return bid;
+  }
+  async function bidPlayer(s, player) {
     let page = 1, bid = false;
-    while (!run.stopped && page <= 10) {
+    while (!run.stopped && page <= 5) {
       if (run.searches >= MAX_SEARCHES) throw stop(`Stopped after ${MAX_SEARCHES} searches to stay well under EA's limits. Start again later if you like.`);
       await sleep(gap(2500, 4500));
       if (run.stopped) break;
       try { svc().Item.clearTransferMarketCache(); } catch (_) {}
-      const r = await observe(svc().Item.searchTransferMarket(criteria(s, run.amount), page));
+      const r = await observe(svc().Item.searchTransferMarket(criteria(player.id, run.amount), page));
       run.searches++;
       const code = errOf(r);
       if (!r || !r.success) {
@@ -202,10 +247,13 @@
       amount: validBid(s.amount), seen: new Set(), limit: targetsLimit(), have: 0, until: timed ? Date.now() + s.runMinutes * 60e3 : 0 };
     draw();
     try {
-      if (s.minRating > s.maxRating) throw stop("The rating range is back to front.");
-      { const c = criteria(s, run.amount); log(`Searching ${s.level === "any" ? "all" : s.level} cards with a current bid of ${fmt(c.minBid)}\u2013${fmt(c.maxBid)} and Buy Now above ${fmt(run.amount)}; bidding only on ${s.minRating === s.maxRating ? s.minRating + "s" : s.minRating + "\u2013" + s.maxRating}.`); }
+      const pk = await pickPlayers(s, run.amount);
+      if (pk.tooDear) throw stop(`The cheapest ${s.rating} (${pk.tooDear.name}) goes for about ${fmt(pk.tooDear.price)}, well above your ${fmt(run.amount)} bid, so there'd be nothing to win. Raise the bid or pick a lower rating.`);
+      if (!pk.players.length) throw stop("No regular cards found at that rating.");
+      run.players = pk.players; run.pi = 0;
+      log(`Searching ${pk.players.length} player${pk.players.length === 1 ? "" : "s"}${pk.priced ? ` (the cheapest of that rating, up to ${PER_RATING})` : ""}, one per search: ${pk.players.slice(0, 12).map(p => `${p.name} ${p.r}${p.price ? " ~" + fmt(p.price) : ""}`).join(", ")}${pk.players.length > 12 ? ", \u2026" : ""}.`);
       run.have = (timed ? await tidy(s) : await readTargets()).length;
-      log(`Transfer Targets: ${run.have} of ${run.limit}. Bidding ${fmt(run.amount)} on ${s.minRating === s.maxRating ? s.minRating : s.minRating + "\u2013" + s.maxRating} rated cards ending within ${s.maxMinutes} min${timed ? `, for ${s.runMinutes} min` : ""}.`);
+      log(`Transfer Targets: ${run.have} of ${run.limit}. Bidding ${fmt(run.amount)} on ${s.rating}-rated cards ending within ${s.maxMinutes} min${timed ? `, for ${s.runMinutes} min` : ""}.`);
       while (!run.stopped) {
         const bidding = !timed || Date.now() < run.until;
         if (!timed && run.have >= run.limit) throw stop("Transfer Targets are full.");
@@ -286,6 +334,7 @@
       const t = e.target, s = loadS();
       if (!t.dataset.f) return;
       s[t.dataset.f] = t.tagName === "SELECT" ? t.value : Number(t.value);
+      if (t.dataset.f === "rating") s.ratingSet = true;
       saveS(s);
     });
   }
@@ -302,8 +351,7 @@
     wrap.innerHTML = `<div class="card">
       <div class="row"><div><h2>Auto-bid</h2><div class="mut small">Bids your amount on cards ending soonest, until your Transfer Targets are full. With "Run for", it keeps going: clears outbid and lost cards, sends won cards on, and bids again until the time is up. It never bids more than your amount and never uses Buy Now. Bids hold your coins until you're outbid.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       <div class="f">
-        <label>Rating <input type="number" data-f="minRating" value="${s.minRating}" min="40" max="99" ${going ? "disabled" : ""}> to <input type="number" data-f="maxRating" value="${s.maxRating}" min="40" max="99" ${going ? "disabled" : ""}></label>
-        <label>Quality <select data-f="level" ${going ? "disabled" : ""}>${sel("level", "any", "Any")}${sel("level", "bronze", "Bronze")}${sel("level", "silver", "Silver")}${sel("level", "gold", "Gold")}</select></label>
+        <label>Rating <input type="number" data-f="rating" value="${s.rating}" min="45" max="99" ${going ? "disabled" : ""}></label>
         <label>Bid <input type="number" data-f="amount" value="${s.amount}" min="150" step="50" ${going ? "disabled" : ""}> coins</label>
         <label>Ending within <input type="number" data-f="maxMinutes" value="${s.maxMinutes}" min="1" max="60" ${going ? "disabled" : ""}> min</label>
         <label>Spend limit <input type="number" data-f="maxCoins" value="${s.maxCoins}" min="0" step="1000" ${going ? "disabled" : ""}> coins (0 = none)</label>

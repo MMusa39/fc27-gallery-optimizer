@@ -820,17 +820,21 @@ with sync_playwright() as p:
               add(82, 900, 0, 250, 1100);         // ends in 15 min: beyond 5 min
               window.__market = L; window.__bids = []; window.__targets = 1;
               window.__gxApi.marketCards = async () => L.map(x => ({ id: String(x.definitionId), defId: x.definitionId, rating: x.rating, rareflag: 1, score: 830 }));
+              window.__gxPlayers = L.map(x => ({ id: x.definitionId, r: x.rating, name: 'P' + x.definitionId }));  // stands in for EA's players.json
+              window.__gxApi.futnextHere = async () => true;
+              window.__gxApi.getPrices = async ids => ({ prices: Object.fromEntries(ids.map(i => [i, 300])), asked: ids.length, failed: 0 });
               S.Item.searchTransferMarket = (c, page) => {
-                // Like EA: ratings are ignored; price is honoured (current bid, or the starting price with no bids).
+                // Like EA: only the first card of defId is searched; price limits are honoured (current bid, or
+                // the starting price with no bids); ratings are ignored.
                 const price = x => x._auction.currentBid || x._auction.startingBid;
-                const ok = L.filter(x => price(x) >= (c.minBid || 0) && price(x) <= c.maxBid && x._auction.buyNowPrice >= (c.minBuy || 0))
+                const ok = L.filter(x => (!c.defId || !c.defId.length || x.definitionId === c.defId[0]) && price(x) >= (c.minBid || 0) && price(x) <= c.maxBid && x._auction.buyNowPrice >= (c.minBuy || 0))
                   .sort((a, b) => a._auction.expires - b._auction.expires);
                 return obs({ success: true, status: 200, data: { items: ok.slice((page - 1) * 20, page * 20) } });
               };
               S.Item.requestWatchedItems = () => obs({ success: true, status: 200, response: { items: Array(window.__targets).fill({}) } });
               S.Item.bid = (it, amount) => { window.__bids.push([it._auction.tradeId, amount]); window.__targets++; return obs({ success: true, status: 200 }); };
               window.repositories = window.repositories || {}; repositories.Item = { getPileSize: () => 6 };
-              localStorage.setItem('gx-bid-v1', JSON.stringify({ minRating: 82, maxRating: 82, level: 'gold', rarity: 'any', amount: 400, maxMinutes: 5, maxCoins: 0 }));
+              localStorage.setItem('gx-bid-v1', JSON.stringify({ minRating: 82, maxRating: 82, amount: 400, maxMinutes: 5, maxCoins: 0 }));
               window.UTTransfersHubViewController = function () {};
               UTTransfersHubViewController.prototype.viewDidAppear = function () {};
               UTTransfersHubViewController.prototype.viewWillDisappear = function () {};
@@ -851,7 +855,7 @@ with sync_playwright() as p:
             assert ids[:2] == [70000, 70002] and not ({70001, 70003, 70004, 70005} & set(ids)), ids
             assert 70018 not in ids  # the 15-minute card
             bh.locator("button[data-a=close]").click()
-            print(f"ok  auto-bid: bid exactly 400 on {len(bids)} fitting cards ending soonest (skipped too-high bids, Buy Now at the amount, other ratings, ones already ours, ones ending later), stopped when targets were full")
+            print(f"ok  auto-bid: bid exactly 400 on {len(bids)} fitting cards ending soonest one player per search like FUTNEXT (skipped too-high bids, Buy Now at the amount, other ratings, ones already ours, ones ending later), stopped when targets were full")
             # Timed auto-bid: clears outbid/lost cards, sends won cards on (duplicates to the transfer list), bids
             # again, and when time's up waits for its last bids, tidies, and stops.
             xp.evaluate("""() => {
@@ -872,7 +876,7 @@ with sync_playwright() as p:
               S.Item.bid = (it, amount) => { window.__bids.push([it._auction.tradeId, amount]); const w = mk(it._auction.tradeId, 'active', window.__bids.length % 3 === 0); window.__watch.push(w); return obs({ success: true, status: 200 }); };
               window.ItemPile = window.ItemPile || { CLUB: 7, TRANSFER: 5, PURCHASED: 6, INBOX: 8 };
               repositories.Item = { getPileSize: () => 4, isPileFull: () => false };
-              localStorage.setItem('gx-bid-v1', JSON.stringify({ minRating: 82, maxRating: 82, level: 'gold', rarity: 'any', amount: 400, maxMinutes: 5, maxCoins: 0, runMinutes: 0.02, sendTo: 'club' }));
+              localStorage.setItem('gx-bid-v1', JSON.stringify({ minRating: 82, maxRating: 82, amount: 400, maxMinutes: 5, maxCoins: 0, runMinutes: 0.02, sendTo: 'club' }));
             }""")
             bh.locator(".fab").click()
             bh.locator("button[data-a=start]").click()
