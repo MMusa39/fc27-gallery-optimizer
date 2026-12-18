@@ -106,7 +106,12 @@ The exact optimiser is [GLPK](https://www.gnu.org/software/glpk/) (WebAssembly b
 
 ## Auto-bid
 
-On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an **AUTO-BID** button appears. Choose a rating, your bid amount, how soon the cards must end (e.g. within 5 minutes) and, optionally, a spend limit, then press **Start**. It bids exactly your amount on cards of that rating where that's a valid bid and their Buy Now is above it (it never uses Buy Now), skipping cards you're already winning, until your Transfer Targets are full (50). Press **Stop** at any time.
+On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an **AUTO-BID** button appears. Choose a rating and/or rarity, your **max bid**, how soon the cards must end (e.g. within 5 minutes) and, optionally, a spend limit, then press **Start**.
+
+- **It bids the least EA accepts:** the starting price on a card with no bids, or one step over the current bid. So it often wins cards for less than your max.
+- **Outbid? It bids again.** About every 15 seconds it checks your Transfer Targets; on any card it bid on and has been outbid on, it bids the next step, as long as that's within your max. Once a card goes past your max, it removes it from your targets.
+- **Lost races:** if EA turns a bid down because someone bid in the meantime, it reads the card's current price and tries the next valid amount, until the bid goes through or the next amount would pass your max.
+- It skips cards whose Buy Now is at or below your max (it never uses Buy Now) and cards you're already winning, and fills your Transfer Targets (50). Without "Run for", it stops once targets are full and all its bids have finished. Press **Stop** at any time.
 
 **Filters.** Rating and rarity, in any combination except neither:
 - **Rating only** (Rarity: Regular): regular cards of that rating, as below.

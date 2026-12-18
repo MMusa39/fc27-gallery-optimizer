@@ -4454,32 +4454,58 @@ window.GallerySolver = (${solverSrc})(window);
     return itemsOf(r);
   }
   const is = (a, m) => { try { return !!a[m](); } catch (_) { return false; } };
-  // Clears lost and outbid cards, sends won cards on, and returns what's left.
-  async function tidy(s) {
+  // About every 15 s: on cards it bid on and has been outbid on, bids the next step again (up to your maximum).
+  // Cards that went past your maximum come out of your targets; in timed mode it also clears lost cards and
+  // sends won cards on.
+  // Returns what's left in your targets.
+  async function manage(s) {
+    run.lastManage = Date.now();
     const items = await readTargets();
-    const won = [], lost = [], keep = [];
+    const won = [], drop = [], keep = [];
     for (const it of items) {
+      if (run.stopped) { keep.push(it); continue; }
       const a = auction(it);
       if (!a) { keep.push(it); continue; }
-      if (is(a, "isWon")) won.push(it);
-      else if (is(a, "isExpired") || is(a, "isClosedTrade") || (is(a, "isActiveTrade") && is(a, "isOutbid"))) lost.push(it);
-      else keep.push(it);
+      const mine = run.mine.has(a.tradeId);
+      if (is(a, "isWon")) { (run.timed ? won : keep).push(it); continue; }
+      if (is(a, "isExpired") || is(a, "isClosedTrade")) { (run.timed ? drop : keep).push(it); continue; }
+      if (is(a, "isActiveTrade") && is(a, "isOutbid")) {
+        const next = nextBid(a);
+        if (mine && a.expires > 0 && next <= run.amount && !(a.buyNowPrice > 0 && a.buyNowPrice <= next) && !capped(s, next)) {
+          await placeBid(it, a, next, true);
+          keep.push(it);
+          continue;
+        }
+        if (mine && next > run.amount) { // past your maximum: let it go and take it out of your targets
+          if (!run.beyond.has(a.tradeId)) { run.beyond.add(a.tradeId); log(`Outbid past your ${fmt(run.amount)} maximum on ${cardName(it)}; removing it from your targets.`); }
+          drop.push(it);
+          continue;
+        }
+        (run.timed ? drop : keep).push(it);
+        continue;
+      }
+      keep.push(it);
     }
-    if (lost.length) {
+    if (drop.length) {
       await sleep(gap(900, 1900));
-      const r = await observe(svc().Item.untarget(lost));
-      if (r && r.success) log(`Cleared ${lost.length} outbid or lost card${lost.length === 1 ? "" : "s"} from your targets.`);
-      else { keep.push(...lost); log(`Couldn't clear outbid cards (status ${errOf(r)}).`); }
+      const r = await observe(svc().Item.untarget(drop));
+      if (r && r.success) log(`Cleared ${drop.length} lost or outbid card${drop.length === 1 ? "" : "s"} from your targets.`);
+      else { keep.push(...drop); log(`Couldn't clear lost cards (status ${errOf(r)}).`); }
     }
     if (won.length) {
       for (const it of won) run.spent += (auction(it) || {}).currentBid || 0;
       run.won += won.length;
       keep.push(...await sendWon(won, s.sendTo));
     }
-    run.held = keep.reduce((t, it) => { const a = auction(it); return t + (a && is(a, "isActiveTrade") && is(a, "isHighestBid") ? a.currentBid : 0); }, 0);
-    run.winning = keep.filter(it => { const a = auction(it); return a && is(a, "isActiveTrade") && is(a, "isHighestBid"); }).length;
+    const liveHigh = it => { const a = auction(it); return a && is(a, "isActiveTrade") && is(a, "isHighestBid"); };
+    run.held = keep.reduce((t, it) => t + (liveHigh(it) ? auction(it).currentBid : 0), 0);
+    run.winning = keep.filter(liveHigh).length;
+    // Bids of this run still in play: winning, or outbid but still worth another bid.
+    run.liveMine = keep.filter(it => { const a = auction(it); return a && run.mine.has(a.tradeId) && is(a, "isActiveTrade") && (is(a, "isHighestBid") || nextBid(a) <= run.amount); }).length;
+    draw();
     return keep;
   }
+  const cardName = it => { try { return `${A().playerName ? A().playerName({ id: String(it.definitionId), defId: it.definitionId, assetId: it.databaseId }) || "a card" : "a card"} (${it.rating})`; } catch (_) { return "a card"; } };
   // Won cards: to your club (duplicates to the transfer list), the transfer list, or unassigned; if a pile is
   // full, the next one. Returns any that couldn't be moved (they stay in your targets).
   async function sendWon(won, to) {
@@ -4507,13 +4533,59 @@ window.GallerySolver = (${solverSrc})(window);
   const CAPTCHA = 458, NO_COINS = 470, FULL = 473, DENIED = 461, NO_TRADE = 478;
   const MAX_SEARCHES = 400;
   const CAP_MSG = s => `Reached your limit of ${fmt(s.maxCoins)} coins (won plus held in bids).`;
-  const capped = s => s.maxCoins > 0 && run.spent + run.held + run.amount > s.maxCoins;
-
+  const capped = (s, amt) => s.maxCoins > 0 && run.spent + run.held + (amt || run.amount) > s.maxCoins;
+  // Places one bid. Returns true if it went through; throws to stop the run on EA trouble.
+  // If EA turns a bid down because the card has moved on since we looked (someone else bid), it reads the
+  // card's current price and tries the next valid amount, up to your maximum, until a bid goes through.
+  async function refreshed(it) {
+    try {
+      const r = await observe(svc().Item.refreshAuctions([it]));
+      const fresh = itemsOf(r).find(x => x && x.id === it.id) || it;
+      return auction(fresh) || auction(it);
+    } catch (_) { return null; }
+  }
+  async function placeBid(it, a, amt, again) {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await sleep(gap(900, 1900));
+      if (run.stopped) return false;
+      const b = await observe(svc().Item.bid(it, amt));
+      const bc = errOf(b);
+      if (b && b.success) {
+        run.mine.add(a.tradeId); run.held += amt;
+        if (again) { run.rebids++; log(`Outbid on ${cardName(it)}: bid again, ${fmt(amt)}.`); }
+        else { run.have++; run.bids++; log(`Bid ${fmt(amt)} on ${cardName(it)}, ${Math.max(0, Math.round(a.expires / 60))} min left. Targets ${run.have}/${run.limit}.`); }
+        return true;
+      }
+      if (bc === CAPTCHA) throw stop("EA wants a captcha. Stopped: solve it in the Web App before using the market again, and give it a rest.");
+      if (bc === NO_COINS) throw stop("Not enough coins for another bid. Stopped.");
+      if (bc === FULL) { run.have = run.limit; return false; }
+      if (bc === NO_TRADE) { log(`Missed ${cardName(it)}: it has ended.`); return false; }
+      if (bc === DENIED) {
+        // Usually a bid placed since we looked: read the current price and go one step over it.
+        const now = await refreshed(it);
+        if (now && (is(now, "isClosedTrade") || is(now, "isExpired") || (now.expires != null && now.expires <= 0))) { log(`Missed ${cardName(it)}: it has ended.`); return false; }
+        if (now && is(now, "isHighestBid")) { run.mine.add(a.tradeId); return true; } // it's ours after all
+        const next = now ? nextBid(now) : amt + incAt(amt);
+        if (next <= amt) { log(`Bid on ${cardName(it)} refused (status ${bc}).`); return false; }
+        if (next > run.amount) { log(`${cardName(it)} went past your ${fmt(run.amount)} maximum before the bid landed.`); return false; }
+        if (now && now.buyNowPrice > 0 && now.buyNowPrice <= next) return false; // never a Buy Now
+        log(`${cardName(it)} was bid on meanwhile${now ? ` (now ${fmt(now.currentBid)})` : ""}; trying ${fmt(next)}.`);
+        if (now) a = Object.assign({}, a, { currentBid: now.currentBid });
+        amt = next;
+        continue;
+      }
+      if (++run.errors >= 3) throw stop(`EA keeps refusing bids (status ${bc}). Stopped.`);
+      log(`Bid refused (status ${bc}).`);
+      return false;
+    }
+    return false;
+  }
   // One pass over the cards ending soonest: bids on every fitting one until targets are full.
   // Returns true if it placed any bid.
   async function bidPass(s) {
     let bid = false;
     for (let k = 0; k < run.players.length && !run.stopped && run.have < run.limit; k++) {
+      if (Date.now() - run.lastManage > 15000) run.have = (await manage(s)).length; // keep up with outbids
       const p = run.players[run.pi];
       run.pi = (run.pi + 1) % run.players.length;
       if (await bidPlayer(s, p)) bid = true;
@@ -4548,24 +4620,14 @@ window.GallerySolver = (${solverSrc})(window);
         if (a.bidState === "highest" || is(a, "isHighestBid")) continue; // already ours
         if (s.rating && it.rating !== s.rating) continue;
         if (it.rareflag != null && it.rareflag !== s.rarity) continue;
-        if (nextBid(a) > run.amount) continue; // already above your amount
-        if (a.buyNowPrice > 0 && a.buyNowPrice <= run.amount) continue; // that would be a Buy Now: never
+        const amt = nextBid(a); // the least EA accepts: starting price, or one step over the current bid
+        if (amt > run.amount) continue; // already beyond your maximum
+        if (a.buyNowPrice > 0 && a.buyNowPrice <= run.amount) continue; // could end as a Buy Now: never
         if (run.have >= run.limit) return bid;
-        if (capped(s)) throw stop(CAP_MSG(s));
+        if (capped(s, amt)) return bid;
         run.seen.add(a.tradeId);
-        await sleep(gap(900, 1900));
-        if (run.stopped) break;
-        const b = await observe(svc().Item.bid(it, run.amount));
-        const bc = errOf(b);
-        if (b && b.success) {
-          run.have++; run.bids++; run.held += run.amount; bid = true;
-          log(`Bid ${fmt(run.amount)} on ${it.rating >= 80 && it.rating < 90 ? "an" : "a"} ${it.rating} (${Math.max(0, Math.round(a.expires / 60))} min left). Targets ${run.have}/${run.limit}.`);
-        } else if (bc === CAPTCHA) throw stop("EA wants a captcha. Stopped: solve it in the Web App before using the market again, and give it a rest.");
-        else if (bc === NO_COINS) throw stop("Not enough coins for another bid. Stopped.");
-        else if (bc === FULL) { run.have = run.limit; return bid; }
-        else if (bc === DENIED || bc === NO_TRADE) log("Missed one (outbid or ended). Moving on.");
-        else if (++run.errors >= 3) throw stop(`EA keeps refusing bids (status ${bc}). Stopped.`);
-        else log(`Bid refused (status ${bc}).`);
+        if (await placeBid(it, a, amt, false)) bid = true;
+        if (run.have >= run.limit) return bid;
       }
       if (later || items.length < 20) break;
       page++;
@@ -4578,7 +4640,8 @@ window.GallerySolver = (${solverSrc})(window);
     const s = loadS();
     const timed = s.runMinutes > 0;
     run = { done: false, stopped: false, log: [], bids: 0, held: 0, spent: 0, won: 0, winning: 0, searches: 0, errors: 0, s, timed,
-      amount: validBid(s.amount), seen: new Set(), limit: targetsLimit(), have: 0, until: timed ? Date.now() + s.runMinutes * 60e3 : 0 };
+      amount: validBid(s.amount), seen: new Set(), limit: targetsLimit(), have: 0, until: timed ? Date.now() + s.runMinutes * 60e3 : 0,
+      mine: new Set(), beyond: new Set(), rebids: 0, liveMine: 0, lastManage: 0 };
     draw();
     try {
       const what = `${s.rating ? s.rating + "-rated " : ""}${s.rarity === REGULAR ? "regular" : rarityName(s.rarity)} cards`;
@@ -4594,39 +4657,26 @@ window.GallerySolver = (${solverSrc})(window);
         run.players = [{ rarity: s.rarity, name: rarityName(s.rarity) }]; run.pi = 0;
         log(`Searching every ${rarityName(s.rarity)} card on the market${s.rating ? ` and bidding only on ${s.rating}s` : ""}.`);
       } else throw stop(`No ${what} found.`);
-      run.have = (timed ? await tidy(s) : await readTargets()).length;
-      log(`Transfer Targets: ${run.have} of ${run.limit}. Bidding ${fmt(run.amount)} on ${s.rating}-rated cards ending within ${s.maxMinutes} min${timed ? `, for ${s.runMinutes} min` : ""}.`);
+      run.have = (await manage(s)).length;
+      log(`Transfer Targets: ${run.have} of ${run.limit}. Bidding the least EA accepts, up to ${fmt(run.amount)}, on ${what} ending within ${s.maxMinutes} min${timed ? `, for ${s.runMinutes} min` : ""}; checking for outbids about every 15 s.`);
       while (!run.stopped) {
-        const bidding = !timed || Date.now() < run.until;
-        if (!timed && run.have >= run.limit) throw stop("Transfer Targets are full.");
-        if (timed && !bidding) {
-          // Time's up: no new bids; wait for the ones still live, then tidy up.
-          if (!run.winning && !run.ended) { run.ended = true; }
-          if (!run.winning) throw stop("Time's up: all bids have finished and your targets are tidied.");
-          if (!run.saidEnd) { run.saidEnd = true; log(`Time's up: no new bids. Waiting for your ${run.winning} live bid${run.winning === 1 ? "" : "s"} to finish.`); }
-          await sleep(gap(20000, 30000));
-          if (!run.stopped) run.have = (await tidy(s)).length;
-          continue;
+        const bidding = timed ? Date.now() < run.until : true;
+        if (bidding && capped(s)) {
+          if (!run.saidCap) { run.saidCap = true; log(CAP_MSG(s) + " No new bids; still following the live ones."); }
+        } else if (bidding && run.have < run.limit) {
+          const placed = await bidPass(s);
+          if (run.stopped) break;
+          if (!placed && run.have < run.limit && !run.saidNothing) { run.saidNothing = true; log("Nothing new to bid on right now; checking again shortly."); }
+          if (placed) run.saidNothing = false;
         }
-        if (capped(s)) {
-          if (!timed) throw stop(CAP_MSG(s));
-          if (!run.saidCap) { run.saidCap = true; log(CAP_MSG(s) + " No new bids; still tidying."); }
-          run.until = Math.min(run.until, Date.now());
-          continue;
+        // Done? Untimed: targets full (or spend limit) and every bid of this run has finished. Timed: time's up and the same.
+        const noMore = !bidding || capped(s) || (!timed && run.have >= run.limit);
+        if (noMore && !run.liveMine) {
+          throw stop(timed ? "Time's up: all bids have finished and your targets are tidied." : (capped(s) ? CAP_MSG(s) + " All bids have finished." : "Transfer Targets are full and all your bids have finished."));
         }
-        let placed = false;
-        if (run.have < run.limit) placed = await bidPass(s);
-        if (run.stopped) break;
-        if (!timed) {
-          if (run.have >= run.limit) throw stop("Transfer Targets are full.");
-          if (!placed) { log("Nothing new to bid on right now; checking again shortly."); await sleep(gap(15000, 25000)); }
-          continue;
-        }
-        // Timed: let bids play out, then clear and send on, and go again.
-        if (run.have >= run.limit) log(`Targets full (${run.limit}). Waiting for bids to finish.`);
-        else if (!placed) log("Nothing new to bid on right now; checking again shortly.");
-        await sleep(gap(20000, 30000));
-        if (!run.stopped) run.have = (await tidy(s)).length;
+        if (noMore && !run.saidWait) { run.saidWait = true; log(`${timed && !bidding ? "Time's up: no new cards." : "No room for new cards."} Following your ${run.liveMine} live bid${run.liveMine === 1 ? "" : "s"} until they finish.`); }
+        await sleep(gap(12000, 18000));
+        if (!run.stopped) run.have = (await manage(s)).length;
       }
       log("Stopped.");
     } catch (e) {
@@ -4691,18 +4741,18 @@ window.GallerySolver = (${solverSrc})(window);
     if (wrap.hidden) return;
     const s = loadS(), sel = (k, v, label) => `<option value="${v}" ${s[k] === v ? "selected" : ""}>${label}</option>`;
     wrap.innerHTML = `<div class="card">
-      <div class="row"><div><h2>Auto-bid</h2><div class="mut small">Bids your amount on cards ending soonest, until your Transfer Targets are full. With "Run for", it keeps going: clears outbid and lost cards, sends won cards on, and bids again until the time is up. It never bids more than your amount and never uses Buy Now. Bids hold your coins until you're outbid.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
+      <div class="row"><div><h2>Auto-bid</h2><div class="mut small">Bids the least EA accepts on cards ending soonest, and about every 15 s bids the next step on any it's been outbid on, never above your max bid, until your Transfer Targets are full and its bids have finished. With "Run for", it keeps going: clears lost cards, sends won cards on, and fills your targets again until the time is up. It never uses Buy Now. Bids hold your coins until you're outbid.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       <div class="f">
         <label>Rating <input type="number" data-f="rating" value="${s.rating || ""}" min="45" max="99" placeholder="any" ${going ? "disabled" : ""}></label>
         <label>Rarity <select data-f="rarity" ${going ? "disabled" : ""}><option value="0" ${s.rarity === 0 ? "selected" : ""}>Regular</option>${(rarities || []).map(([k, n]) => `<option value="${k}" ${s.rarity === k ? "selected" : ""}>${esc(n)}</option>`).join("")}${rarities ? "" : (s.rarity ? `<option value="${s.rarity}" selected>${esc(rarityName(s.rarity))}</option>` : "")}</select></label>
-        <label>Bid <input type="number" data-f="amount" value="${s.amount}" min="150" step="50" ${going ? "disabled" : ""}> coins</label>
+        <label>Max bid <input type="number" data-f="amount" value="${s.amount}" min="150" step="50" ${going ? "disabled" : ""}> coins</label>
         <label>Ending within <input type="number" data-f="maxMinutes" value="${s.maxMinutes}" min="1" max="60" ${going ? "disabled" : ""}> min</label>
         <label>Spend limit <input type="number" data-f="maxCoins" value="${s.maxCoins}" min="0" step="1000" ${going ? "disabled" : ""}> coins (0 = none)</label>
         <label>Run for <input type="number" data-f="runMinutes" value="${s.runMinutes}" min="0" max="240" ${going ? "disabled" : ""}> min (0 = until targets are full)</label>
         <label>Send won cards to <select data-f="sendTo" ${going ? "disabled" : ""}>${sel("sendTo", "club", "Club (duplicates: transfer list)")}${sel("sendTo", "transfer", "Transfer list")}${sel("sendTo", "unassigned", "Unassigned")}</select></label>
       </div>
       <div class="note">EA doesn't allow automated trading and watches for it: expect a captcha or a temporary transfer-market ban if it's used a lot. It paces itself (2\u20134 s between searches, 1\u20132 s between bids), stops at the first captcha or error, and stops after ${MAX_SEARCHES} searches.</div>
-      ${run ? `<div class="stats"><div><span class="mut small">Bids placed</span><b>${run.bids}</b></div>${run.timed ? `<div><span class="mut small">Won</span><b>${run.won}</b></div><div><span class="mut small">Spent on wins</span><b>${fmt(run.spent)}</b></div>` : ""}<div><span class="mut small">Held in bids</span><b>${fmt(run.held)}</b></div><div><span class="mut small">Searches</span><b>${run.searches}</b></div>${run.timed && !run.done ? `<div><span class="mut small">Time left</span><b>${Math.max(0, Math.ceil((run.until - Date.now()) / 60e3))} min</b></div>` : ""}</div>` : ""}
+      ${run ? `<div class="stats"><div><span class="mut small">Cards bid on</span><b>${run.bids}</b></div><div><span class="mut small">Re-bids</span><b>${run.rebids || 0}</b></div><div><span class="mut small">Winning now</span><b>${run.winning || 0}</b></div>${run.timed ? `<div><span class="mut small">Won</span><b>${run.won}</b></div><div><span class="mut small">Spent on wins</span><b>${fmt(run.spent)}</b></div>` : ""}<div><span class="mut small">Held in bids</span><b>${fmt(run.held)}</b></div><div><span class="mut small">Searches</span><b>${run.searches}</b></div>${run.timed && !run.done ? `<div><span class="mut small">Time left</span><b>${Math.max(0, Math.ceil((run.until - Date.now()) / 60e3))} min</b></div>` : ""}</div>` : ""}
       <div class="row" style="margin-top:14px"><span class="mut small">${going ? "Running: you can leave this panel open or closed; press Stop any time." : ""}</span><span class="sp"></span>
         ${going ? `<button class="btn stop" data-a="stop">Stop</button>` : `<button class="btn pri" data-a="start">Start</button>`}</div>
       ${run && run.log.length ? `<pre>${esc(run.log.join("\n"))}</pre>` : ""}

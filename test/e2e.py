@@ -853,12 +853,13 @@ with sync_playwright() as p:
             assert "Transfer Targets are full" in xp.evaluate("window.__gxBid.state().log[0]"), xp.evaluate("window.__gxBid.state().log")
             bids = xp.evaluate("window.__bids")
             ids = [b[0] for b in bids]
-            assert all(b[1] == 400 for b in bids) and len(bids) == 4, bids                      # 1 already there + 4 = 5
+            # The least EA accepts each time: 250 (starts 250), 400 (starts 400), 400 (bid 350 + 50), 250 (starts 250).
+            assert [b[1] for b in bids] == [250, 400, 400, 250], bids                          # 1 already there + 4 = 5
             # unbid (30 s), unbid starting at exactly 400, bid 350 (next 400); not: starts 600, already 400, Buy Now 400, an 83, already ours
             assert ids[:3] == [70000, 70003, 70004] and not ({70001, 70002, 70005, 70006, 70007} & set(ids)), ids
             assert 70020 not in ids  # the 15-minute card
             bh.locator("button[data-a=close]").click()
-            print(f"ok  auto-bid: bid exactly 400 on {len(bids)} fitting cards ending soonest, bid on or not, one player per search like FUTNEXT (skipped cards already at 400 or starting above it, Buy Now at the amount, other ratings, ones already ours, ones ending later), stopped when targets were full")
+            print(f"ok  auto-bid: bid the least EA accepts (up to 400) on {len(bids)} fitting cards ending soonest, bid on or not, one player per search like FUTNEXT (skipped cards already at 400 or starting above it, Buy Now at the amount, other ratings, ones already ours, ones ending later), stopped when targets were full")
             # Timed auto-bid: clears outbid/lost cards, sends won cards on (duplicates to the transfer list), bids
             # again, and when time's up waits for its last bids, tidies, and stops.
             xp.evaluate("""() => {
@@ -890,12 +891,50 @@ with sync_playwright() as p:
             moved, untargeted, bids2 = xp.evaluate("window.__moved"), xp.evaluate("window.__untargeted"), xp.evaluate("window.__bids")
             assert "Time's up: all bids have finished" in blog[0], blog[:6]
             assert [1, 7] in moved and 2 in untargeted, (moved, untargeted)                  # the won card to the club, the outbid one cleared
-            assert bids2 and all(b[1] == 400 for b in bids2), bids2
+            assert bids2 and all(b[1] <= 400 for b in bids2), bids2
             dup_ids = [bids2[i][0] for i in range(2, len(bids2), 3)]
             assert all(p == 5 for (i, p) in moved if i in dup_ids) and all(p == 7 for (i, p) in moved if i not in dup_ids), (moved, dup_ids)
             assert xp.evaluate("window.__watch.length") == 0                                  # everything tidied at the end
             bh.locator("button[data-a=close]").click()
-            print(f"ok  auto-bid, timed: {len(bids2)} bids at 400; cleared {len(untargeted)} outbid/lost cards, sent {len(moved)} won cards on (duplicates to the transfer list); stopped after its last bids finished")
+            print(f"ok  auto-bid, timed: {len(bids2)} bids of at most 400; cleared {len(untargeted)} outbid/lost cards, sent {len(moved)} won cards on (duplicates to the transfer list); stopped after its last bids finished")
+            # A lost race, then outbids: the first bid is refused because someone just bid 250, so it reads the
+            # price and bids 300; outbid at 350, it bids 400; outbid at 400 (past the 400 max), it removes the card.
+            xp.evaluate("""() => {
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              const card = { id: 8801, definitionId: 880, rating: 82, _auction: { tradeId: 99001, expires: 200, currentBid: 0, startingBid: 200, buyNowPrice: 2000, bidState: 'none' } };
+              window.__market2 = [card];
+              window.__gxPlayers = [{ id: 880, r: 82, name: 'Rebid Test' }];
+              window.__gxApi.marketCards = async () => [{ id: '880', defId: 880, rating: 82, rareflag: 0 }];
+              const A = x => ({ tradeId: x.tradeId, expires: x.expires, currentBid: x.currentBid, startingBid: 200, buyNowPrice: 2000, st: x.st,
+                isWon() { return this.st === 'won'; }, isOutbid() { return this.st === 'outbid'; }, isActiveTrade() { return this.st === 'active' || this.st === 'outbid'; },
+                isHighestBid() { return this.st === 'active'; }, isExpired() { return this.st === 'lost'; }, isClosedTrade() { return this.st === 'won' || this.st === 'lost'; } });
+              let w = null, step = 0, raced = false; window.__bids = []; window.__untargeted = []; window.__moved = [];
+              S.Item.bid = (it, amount) => {
+                window.__bids.push([99001, amount]);
+                if (!raced) { raced = true; return obs({ success: false, status: 461, error: { code: 461 } }); }   // someone bid 250 first
+                w = { tradeId: 99001, expires: 150, currentBid: amount, st: 'active' }; return obs({ success: true });
+              };
+              S.Item.refreshAuctions = items => obs({ success: true, response: { items: [{ id: 8801, definitionId: 880, rating: 82, _auction: A({ tradeId: 99001, expires: 190, currentBid: 250, st: 'outbid' }) }] } });
+              S.Item.requestWatchedItems = () => {
+                if (w && w.st === 'active') { step++; w.st = 'outbid'; w.currentBid = step === 1 ? 350 : 400; }
+                return obs({ success: true, response: { items: w ? [{ id: 8801, definitionId: 880, rating: 82, isDuplicate: () => false, _auction: A(w) }] : [] } });
+              };
+              S.Item.untarget = items => { window.__untargeted.push(...items.map(i => i._auction.tradeId)); w = null; return obs({ success: true }); };
+              repositories.Item = { getPileSize: () => 50, isPileFull: () => false };
+              localStorage.setItem('gx-bid-v1', JSON.stringify({ rating: 82, rarity: 0, ratingSet: true, amount: 400, maxMinutes: 5, maxCoins: 0, runMinutes: 0.02, sendTo: 'club' }));
+            }""")
+            bh.locator(".fab").click()
+            bh.locator("button[data-a=start]").click()
+            for _ in range(600):
+                if xp.evaluate("!!(window.__gxBid.state() && window.__gxBid.state().done)"): break
+                xp.wait_for_timeout(100)
+            bh.locator("button[data-a=close]").click()
+            rb, rlog = xp.evaluate("window.__bids"), xp.evaluate("window.__gxBid.state().log")
+            assert [b[1] for b in rb] == [200, 300, 400], (rb, rlog[:10])
+            assert any("trying 300" in l for l in rlog) and any("removing it from your targets" in l for l in rlog), rlog[:10]
+            assert 99001 in xp.evaluate("window.__untargeted"), rlog[:10]
+            print("ok  auto-bid races and outbids: bid 200 refused (someone bid 250) so read the price and bid 300; outbid at 350 so bid 400; outbid at 400 (past the max) so removed it from targets")
+
             # Filters: a rarity alone (every TOTW), and a rating + rarity (87 TOTW only).
             def bid_run(settings):
                 xp.evaluate("(st) => { window.__watch = []; window.__bids = []; localStorage.setItem('gx-bid-v1', JSON.stringify(st)); }", settings)
@@ -915,6 +954,9 @@ with sync_playwright() as p:
               window.__gxApi.marketCards = async () => M.map(x => ({ id: String(x.definitionId), defId: x.definitionId, rating: x.rating, rareflag: x.rareflag, name: 'C' + x.definitionId }));
               window.__gxPlayers = M.filter(x => x.rareflag === 0).map(x => ({ id: x.definitionId, r: x.rating, name: 'P' + x.definitionId }));
               repositories.Item = { getPileSize: () => 50, isPileFull: () => false };
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              S.Item.bid = (it, amount) => { window.__bids.push([it._auction.tradeId, amount]); return obs({ success: true }); };
+              S.Item.requestWatchedItems = () => obs({ success: true, response: { items: [] } });
             }""")
             totw, log1 = bid_run({"rating": 0, "rarity": 3, "amount": 400, "maxMinutes": 5, "maxCoins": 0, "runMinutes": 0, "ratingSet": True})
             assert len(totw) == 6 and all(x["rareflag"] == 3 for x in totw), (totw, log1[:4])
