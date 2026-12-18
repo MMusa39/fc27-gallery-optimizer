@@ -111,7 +111,9 @@
   async function pickPlayers(s, amount) {
     const api = A();
     const special = new Set();
-    try { for (const c of (api.marketCards ? await api.marketCards() : [])) if (c.rareflag === 12 || c.rareflag === 72 || c.icon || c.hero) special.add(Number(c.defId || c.id)); } catch (_) {}
+    let synced = 0;
+    try { for (const c of (api.marketCards ? await api.marketCards() : [])) { synced++; if (c.rareflag === 12 || c.rareflag === 72 || c.icon || c.hero) special.add(Number(c.defId || c.id)); } } catch (_) {}
+    if (!synced) log("No Gallery Sync in this browser, so Heroes can't be told apart up front; any that come up are dropped after one search. (Syncing the Gallery here once avoids that.)");
     const players = (await playerList()).filter(p => p.r >= s.minRating && p.r <= s.maxRating && !special.has(p.id));
     let prices = {};
     if (players.length && api.futnextHere && await api.futnextHere()) {
@@ -270,6 +272,16 @@
       run.errors = 0;
       const items = itemsOf(r);
       if (!items.length) break;
+      // A player whose cards all turn out to be another rarity (a Hero or Icon in a Regular search, say: EA's
+      // player list doesn't mark them, and without a Gallery Sync on this device nothing else does) is left
+      // out for the rest of the run.
+      if (player.id != null && s.rarity >= 0 && items.every(i => i.definitionId === player.id && i.rareflag != null && i.rareflag !== s.rarity)) {
+        run.players = run.players.filter(p => p !== player);
+        run.pi = run.players.length ? run.pi % run.players.length : 0;
+        log(`Leaving out ${player.name}: that card is ${rarityName(items[0].rareflag)}, not ${s.rarity === REGULAR ? "Regular" : rarityName(s.rarity)}.`);
+        if (!run.players.length) throw stop("None of the cards left to search match those filters.");
+        return bid;
+      }
       let later = false;
       for (const it of items) {
         if (run.stopped) break;

@@ -913,6 +913,7 @@ with sync_playwright() as p:
                 _auction: { tradeId: 90000 + (n++), expires, currentBid: 0, startingBid: 250, buyNowPrice: 1000, bidState: 'none' } });
               add(87, 3, 30); add(87, 0, 35); add(85, 3, 40); add(87, 3, 45); add(86, 3, 50); add(87, 0, 55); add(87, 3, 60); add(84, 3, 65);
               add(66, 0, 70); add(70, 0, 75); add(60, 0, 80);   // two silvers and a bronze
+              add(87, 72, 32);                                   // a Hero 87
               window.__market2 = M;
               window.__gxApi.marketCards = async () => M.map(x => ({ id: String(x.definitionId), defId: x.definitionId, rating: x.rating, rareflag: x.rareflag, name: 'C' + x.definitionId }));
               window.__gxPlayers = M.filter(x => x.rareflag === 0).map(x => ({ id: x.definitionId, r: x.rating, name: 'P' + x.definitionId }));
@@ -931,7 +932,15 @@ with sync_playwright() as p:
             assert sorted(x["rating"] for x in silver) == [66, 70], (silver, log4[:4])
             _, log5 = bid_run({"rating": 87, "rarity": 0, "quality": "silver", "amount": 400, "maxMinutes": 5, "maxCoins": 0, "runMinutes": 0, "ratingSet": True})
             assert "is gold, not silver" in log5[0], log5[:2]
-            print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch")
+            # Regular 87s with no Gallery Sync on this device: EA's player list includes the Hero; after one
+            # search it's dropped, and only the regular 87s get bids.
+            xp.evaluate("""() => { window.__keepMC = window.__gxApi.marketCards; window.__gxApi.marketCards = async () => [];
+              window.__gxPlayers = window.__market2.filter(x => x.rareflag === 0 || x.rareflag === 72).map(x => ({ id: x.definitionId, r: x.rating, name: x.rareflag === 72 ? 'Hero Guy' : 'P' + x.definitionId })); }""")
+            reg87, log6 = bid_run({"rating": 87, "rarity": 0, "quality": "any", "amount": 400, "maxMinutes": 5, "maxCoins": 0, "runMinutes": 0, "ratingSet": True})
+            xp.evaluate("() => { window.__gxApi.marketCards = window.__keepMC; }")
+            assert len(reg87) == 2 and all(x["rareflag"] == 0 and x["rating"] == 87 for x in reg87), (reg87, log6[:6])
+            assert any("Leaving out Hero Guy" in l for l in log6), log6[:8]
+            print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch; a Hero in a Regular search is dropped after one look")
         ext.close()
 
 if errors:
