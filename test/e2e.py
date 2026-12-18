@@ -849,6 +849,43 @@ with sync_playwright() as p:
             assert 70018 not in ids  # the 15-minute card
             bh.locator("button[data-a=close]").click()
             print(f"ok  auto-bid: bid exactly 400 on {len(bids)} fitting cards ending soonest (skipped too-high bids, Buy Now at the amount, other ratings, ones already ours, ones ending later), stopped when targets were full")
+            # Timed auto-bid: clears outbid/lost cards, sends won cards on (duplicates to the transfer list), bids
+            # again, and when time's up waits for its last bids, tidies, and stops.
+            xp.evaluate("""() => {
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              const mk = (id, state, dup) => ({ id, rating: 82, isDuplicate: () => !!dup, _auction: { tradeId: id, currentBid: 400, state,
+                isWon() { return this.state === 'won'; }, isOutbid() { return this.state === 'outbid'; }, isActiveTrade() { return this.state === 'active' || this.state === 'outbid'; },
+                isHighestBid() { return this.state === 'active'; }, isExpired() { return this.state === 'lost'; }, isClosedTrade() { return this.state === 'won' || this.state === 'lost'; } } });
+              window.__watch = [mk(1, 'won'), mk(2, 'outbid')];
+              window.__untargeted = []; window.__moved = []; window.__bids = []; let k = 0;
+              S.Item.requestWatchedItems = () => {
+                // Bids placed before this check have finished: alternate won (every third a duplicate) and lost.
+                for (const it of window.__watch) if (it._auction.state === 'active' && it.old) it._auction.state = (k++ % 2 === 0) ? 'won' : 'lost';
+                for (const it of window.__watch) it.old = true;
+                return obs({ success: true, status: 200, response: { items: window.__watch.slice() } });
+              };
+              S.Item.untarget = items => { window.__untargeted.push(...items.map(i => i.id)); window.__watch = window.__watch.filter(i => !items.includes(i)); return obs({ success: true }); };
+              S.Item.move = (items, pile) => { window.__moved.push(...items.map(i => [i.id, pile])); window.__watch = window.__watch.filter(i => !items.includes(i)); return obs({ success: true }); };
+              S.Item.bid = (it, amount) => { window.__bids.push([it._auction.tradeId, amount]); const w = mk(it._auction.tradeId, 'active', window.__bids.length % 3 === 0); window.__watch.push(w); return obs({ success: true, status: 200 }); };
+              window.ItemPile = window.ItemPile || { CLUB: 7, TRANSFER: 5, PURCHASED: 6, INBOX: 8 };
+              repositories.Item = { getPileSize: () => 4, isPileFull: () => false };
+              localStorage.setItem('gx-bid-v1', JSON.stringify({ minRating: 82, maxRating: 82, level: 'gold', rarity: 'any', amount: 400, maxMinutes: 5, maxCoins: 0, runMinutes: 0.02, sendTo: 'club' }));
+            }""")
+            bh.locator(".fab").click()
+            bh.locator("button[data-a=start]").click()
+            for _ in range(600):
+                if xp.evaluate("!!(window.__gxBid.state() && window.__gxBid.state().done)"): break
+                xp.wait_for_timeout(100)
+            blog = xp.evaluate("window.__gxBid.state().log")
+            moved, untargeted, bids2 = xp.evaluate("window.__moved"), xp.evaluate("window.__untargeted"), xp.evaluate("window.__bids")
+            assert "Time's up: all bids have finished" in blog[0], blog[:6]
+            assert [1, 7] in moved and 2 in untargeted, (moved, untargeted)                  # the won card to the club, the outbid one cleared
+            assert bids2 and all(b[1] == 400 for b in bids2), bids2
+            dup_ids = [bids2[i][0] for i in range(2, len(bids2), 3)]
+            assert all(p == 5 for (i, p) in moved if i in dup_ids) and all(p == 7 for (i, p) in moved if i not in dup_ids), (moved, dup_ids)
+            assert xp.evaluate("window.__watch.length") == 0                                  # everything tidied at the end
+            bh.locator("button[data-a=close]").click()
+            print(f"ok  auto-bid, timed: {len(bids2)} bids at 400; cleared {len(untargeted)} outbid/lost cards, sent {len(moved)} won cards on (duplicates to the transfer list); stopped after its last bids finished")
         ext.close()
 
 if errors:
