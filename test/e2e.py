@@ -819,8 +819,10 @@ with sync_playwright() as p:
               for (let k = 0; k < 12; k++) add(82, 150 + k * 10, 0, 150, 1100); // yes, until targets are full
               add(82, 900, 0, 150, 1100);         // ends in 15 min: beyond 5 min
               window.__market = L; window.__bids = []; window.__targets = 1;
+              window.__gxApi.marketCards = async () => L.map(x => ({ id: String(x.definitionId), defId: x.definitionId, rating: x.rating, rareflag: 1, score: 830 }));
               S.Item.searchTransferMarket = (c, page) => {
-                const ok = L.filter(x => x.rating >= c.ovrMin && x.rating <= c.ovrMax && (x._auction.currentBid || x._auction.startingBid) <= c.maxBid)
+                // Like EA: the rating filter is ignored; a list of specific cards is honoured.
+                const ok = L.filter(x => (!c.defId || !c.defId.length || c.defId.includes(x.definitionId)) && (x._auction.currentBid || x._auction.startingBid) <= c.maxBid)
                   .sort((a, b) => a._auction.expires - b._auction.expires);
                 return obs({ success: true, status: 200, data: { items: ok.slice((page - 1) * 20, page * 20) } });
               };

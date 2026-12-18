@@ -59,12 +59,25 @@
     if (!r || !r.success) throw stop("Couldn't read your Transfer Targets" + (r && r.status ? ` (status ${r.status})` : ""));
     return itemsOf(r).length;
   }
-  function criteria(s, maxBid) {
+  // EA's search ignores its rating filter, but it does take a list of specific cards: so search for every
+  // card of your rating(s) by name (from the Gallery sync's list of all cards), a chunk at a time.
+  const CHUNK = 60;
+  async function cardIds(s) {
+    const api = A();
+    const all = api.marketCards ? await api.marketCards() : [];
+    const tierOf = r => (r >= 75 ? "gold" : r >= 65 ? "silver" : "bronze");
+    const ids = all.filter(c => c.rating >= s.minRating && c.rating <= s.maxRating && c.rareflag <= 1 &&
+      (s.level === "any" || tierOf(c.rating) === s.level) &&
+      (s.rarity === "any" || (s.rarity === "common" ? c.rareflag === 0 : c.rareflag === 1)))
+      .map(c => Number(c.defId || c.id));
+    const chunks = [];
+    for (let i = 0; i < ids.length; i += CHUNK) chunks.push(ids.slice(i, i + CHUNK));
+    return { ids, chunks, synced: all.length > 0 };
+  }
+  function criteria(ids, maxBid) {
     const c = new UTSearchCriteriaDTO(); // eslint-disable-line no-undef
     c.type = "player";
-    c.ovrMin = s.minRating; c.ovrMax = s.maxRating;
-    if (s.level !== "any") c.level = s.level;
-    if (s.rarity === "common") c.rarities = [0]; else if (s.rarity === "rare") c.rarities = [1];
+    c.defId = ids;
     c.maxBid = maxBid;
     return c;
   }
@@ -139,13 +152,22 @@
   // One pass over the cards ending soonest: bids on every fitting one until targets are full.
   // Returns true if it placed any bid.
   async function bidPass(s, limit) {
+    let bid = false;
+    for (let k = 0; k < run.chunks.length && !run.stopped && run.have < run.limit; k++) {
+      const chunk = run.chunks[(run.ci + k) % run.chunks.length];
+      if (await bidChunk(s, chunk)) bid = true;
+    }
+    run.ci = (run.ci + 1) % run.chunks.length;
+    return bid;
+  }
+  async function bidChunk(s, chunk) {
     let page = 1, bid = false;
     while (!run.stopped && page <= 10) {
       if (run.searches >= MAX_SEARCHES) throw stop(`Stopped after ${MAX_SEARCHES} searches to stay well under EA's limits. Start again later if you like.`);
       await sleep(gap(2500, 4500));
       if (run.stopped) break;
       try { svc().Item.clearTransferMarketCache(); } catch (_) {}
-      const r = await observe(svc().Item.searchTransferMarket(criteria(s, stepBelow(run.amount)), page));
+      const r = await observe(svc().Item.searchTransferMarket(criteria(chunk, stepBelow(run.amount)), page));
       run.searches++;
       const code = errOf(r);
       if (!r || !r.success) {
@@ -156,19 +178,18 @@
       run.errors = 0;
       const items = itemsOf(r);
       if (!items.length) break;
-      const off = items.filter(it => it.rating < s.minRating || it.rating > s.maxRating).length;
-      if (off === items.length && !run.warned) { run.warned = true; log("EA's results ignore the rating filter, so most searches will turn up other ratings (they're never bid on). If this keeps up, narrow Quality/Rarity."); }
       let later = false;
       for (const it of items) {
         if (run.stopped) break;
         const a = auction(it);
         if (!a) continue;
         if (a.expires > s.maxMinutes * 60) { later = true; break; } // results come soonest-ending first
-        if (a.expires <= 0 || run.seen.has(a.tradeId)) continue;
+        if (a.expires <= 0 || run.seen.has(a.tradeId) || (a.tradeState && a.tradeState !== "active")) continue;
         if (a.bidState === "highest" || is(a, "isHighestBid")) continue; // already ours
         if (it.rating < s.minRating || it.rating > s.maxRating) continue;
         if (nextBid(a) > run.amount) continue; // already above your amount
         if (a.buyNowPrice > 0 && a.buyNowPrice <= run.amount) continue; // that would be a Buy Now: never
+        if (!chunk.includes(it.definitionId)) continue;
         if (run.have >= run.limit) return bid;
         if (capped(s)) throw stop(CAP_MSG(s));
         run.seen.add(a.tradeId);
@@ -197,10 +218,15 @@
     const s = loadS();
     const timed = s.runMinutes > 0;
     run = { done: false, stopped: false, log: [], bids: 0, held: 0, spent: 0, won: 0, winning: 0, searches: 0, errors: 0, s, timed,
-      amount: validBid(s.amount), seen: new Set(), limit: targetsLimit(), have: 0, until: timed ? Date.now() + s.runMinutes * 60e3 : 0 };
+      amount: validBid(s.amount), seen: new Set(), limit: targetsLimit(), have: 0, until: timed ? Date.now() + s.runMinutes * 60e3 : 0, ci: 0, chunks: [] };
     draw();
     try {
       if (s.minRating > s.maxRating) throw stop("The rating range is back to front.");
+      const ids = await cardIds(s);
+      if (!ids.synced) throw stop("Open the Gallery and press Sync once first: auto-bid searches by the exact cards of your rating, and the sync is what lists them.");
+      if (!ids.ids.length) throw stop("No common or rare cards match that rating, quality and rarity.");
+      run.chunks = ids.chunks;
+      log(`Searching ${ids.ids.length} card${ids.ids.length === 1 ? "" : "s"} of that rating (${ids.chunks.length} search${ids.chunks.length === 1 ? "" : "es"} per round).`);
       run.have = (timed ? await tidy(s) : await readTargets()).length;
       log(`Transfer Targets: ${run.have} of ${run.limit}. Bidding ${fmt(run.amount)} on ${s.minRating === s.maxRating ? s.minRating : s.minRating + "\u2013" + s.maxRating} rated cards ending within ${s.maxMinutes} min${timed ? `, for ${s.runMinutes} min` : ""}.`);
       while (!run.stopped) {

@@ -110,7 +110,7 @@ On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an 
 
 **Run for N minutes** (timed mode): it keeps going for the time you set. Every 20-30 seconds it checks your Transfer Targets, clears cards you've been outbid on or lost, sends won cards to your club (duplicates to the transfer list), the transfer list or unassigned (if a pile is full, the next one), and bids again while there's room. When the time is up it places no new bids, waits for its last ones to finish, tidies up, and stops. A spend limit caps coins won plus coins held in bids.
 
-It searches with EA's rating filter (the search's minimum and maximum OVR) and also checks each card's rating itself, so it never bids on another rating. If EA's results ignore the filter, it says so in the log.
+EA's search ignores its rating filter, so it searches for the exact cards of your rating(s) instead (from the full card list the Gallery Sync saves, so press Sync once first), up to 60 cards per search, soonest-ending first.
 
 EA doesn't allow automated trading and watches for it. It paces itself (2-4 s between searches, 1-2 s between bids), stops at the first captcha, coins or permission error, and stops after 400 searches. Bids hold your coins until you're outbid.
 
