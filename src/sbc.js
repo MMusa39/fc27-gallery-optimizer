@@ -415,6 +415,9 @@
     .f{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
     label{display:flex;gap:8px;align-items:center;background:#101d31;border:1px solid #1f3049;border-radius:8px;padding:8px 10px}
     input[type=number]{width:62px;background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px}
+    .tabs{display:flex;gap:6px;margin-top:14px;background:#0a1322;border:1px solid #23344f;border-radius:12px;padding:4px}
+    .tab{flex:1;background:none;border:0;color:#9fb3cc;border-radius:9px;padding:9px 12px;font:700 13px system-ui,sans-serif;cursor:pointer}
+    .tab.on{background:#1d6ff2;color:#fff}
     select{background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px;font:inherit}
     .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}.stat{background:#101d31;border:1px solid #1f3049;border-radius:10px;padding:10px}.stat b{display:block;font-size:18px;margin-top:2px}
     table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}td,th{padding:6px 8px;border-bottom:1px solid #1c2b42;text-align:left}th{color:#8ea3bd;font-weight:600}
@@ -508,10 +511,10 @@
       <div class="row"><div><h2>${esc(ch.name || "SBC")}</h2><div class="mut small">${wi ? `Cheapest cards to reach ${fmt(wi.target)} points${wi.done ? ` (${fmt(wi.done)} already submitted)` : ""}` : repeat ? "Fills the squad like EA's squad builder, round after round, to show how many times you can do this SBC" : "Cheapest squad"} from your club${f.storage ? " and SBC storage" : ""}. Untradeable cards count as free; tradeable cards cost what you could sell them for.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       ${slotErr ? `<div class="note">${esc(slotErr)}</div>` : ""}
       ${slots.length && slots.some(s => !s.brick && s.pos == null) ? `<div class="note">Couldn't read this formation's positions, so chemistry can't be worked out yet.</div>` : ""}
+      ${wi ? "" : `<div class="tabs"><button class="tab ${repeat ? "" : "on"}" data-mode="cheap">Cheapest squad</button><button class="tab ${repeat ? "on" : ""}" data-mode="repeat">Repeat (squad builder)</button></div>`}
       <h3>Requirements</h3><div class="reqs">${reqs || '<span class="mut">None</span>'}</div>
       <h3>Filters</h3>
       <div class="f">
-        ${wi ? "" : `<label>Mode <select data-f="mode"><option value="cheap" ${repeat ? "" : "selected"}>Cheapest squad</option><option value="repeat" ${repeat ? "selected" : ""}>Repeat (squad builder)</option></select></label>`}
         ${repeat ? `<label><input type="checkbox" data-f="rbIgnorePos" ${f.rbIgnorePos ? "checked" : ""}> Ignore position</label>
         <label>Sort <select data-f="rbSort"><option value="asc" ${f.rbSort === "asc" ? "selected" : ""}>Rating low to high</option><option value="desc" ${f.rbSort === "desc" ? "selected" : ""}>Rating high to low</option></select></label>
         <label><input type="checkbox" data-f="rbStorageFirst" ${f.rbStorageFirst ? "checked" : ""}> Prioritize SBC storage</label>
@@ -540,8 +543,9 @@
     if (t.dataset.f === "mode") { state.result = null; state.check = null; state.msg = ""; draw(); }
   }
   function onClick(e) {
-    const t = e.target.closest("[data-a],[data-x],[data-combo]");
+    const t = e.target.closest("[data-a],[data-x],[data-combo],[data-mode]");
     if (!t) { if (e.target.classList.contains("wrap")) closePanel(); return; }
+    if (t.dataset.mode) { const f = loadF(); f.mode = t.dataset.mode; saveF(f); state.result = null; state.check = null; state.msg = ""; draw(); return; }
     if (t.dataset.combo != null) { comboNow(Number(t.dataset.combo)); return; }
     if (t.dataset.x) { const f = loadF(); f.excluded = [...new Set([...f.excluded, t.dataset.x])]; saveF(f); if (!work && f.mode === "repeat") repeatNow(); else solveNow(); return; }
     const a = t.dataset.a;

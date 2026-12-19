@@ -823,8 +823,10 @@ with sync_playwright() as p:
               localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f));
               window.__saved = null;
             }""")
+            xp.evaluate("() => { const f = JSON.parse(localStorage.getItem('gx-sbc-filters-v1')); f.mode = 'cheap'; localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f)); }")
             fab.click()
-            sb.locator("button[data-a=solve]").click()
+            sb.locator("button[data-mode=repeat]").click()       # the tab at the top of the panel
+            sb.locator("button[data-a=solve]", has_text="Solve repeats").click()
             sb.locator("text=Repeat plan").wait_for(timeout=30000)
             def rplan():
                 return xp.evaluate("""() => { const R = window.__gxSbcState().rep; return { rounds: R.rounds.map(r => ({ failed: r.failed || null, rating: window.GallerySBC.squadRating(r.squad.map(q => q.card)),
