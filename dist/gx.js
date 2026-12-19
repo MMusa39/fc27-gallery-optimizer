@@ -4969,13 +4969,23 @@ window.GallerySolver = (${solverSrc})(window);
     if (!url) return [];
     const pj = await (await fetch(url)).json();
     const fold = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    index = [...(pj.Players || []), ...(pj.LegendsPlayers || [])].map(p => {
+    const row = legend => p => {
       const fullName = [p.f, p.l].filter(Boolean).join(" "), name = p.c || fullName;
-      return { id: p.id, r: p.r, name, key: fold(name + " " + fullName) };
-    });
+      return { id: p.id, r: p.r, name, key: fold(name + " " + fullName), legend };
+    };
+    index = [...(pj.Players || []).map(row(false)), ...(pj.LegendsPlayers || []).map(row(true))];
     return index;
   }
   const labelOf = p => `${p.name} (${p.r})`;
+  // Every regular gold card of one rating: EA's player list holds each player's base card. Icons are kept
+  // apart there; Heroes are not, so they're left out using the Gallery Sync card list when this browser has it.
+  async function fodderOf(rating) {
+    const api = A(), special = new Set();
+    let synced = 0;
+    try { for (const c of (api.marketCards ? await api.marketCards() : [])) { synced++; if (c.rareflag === 12 || c.rareflag === 72 || c.icon || c.hero) special.add(Number(c.defId || c.id)); } } catch (_) {}
+    const all = await playerIndex();
+    return { players: all.filter(p => p.r === rating && !p.legend && !special.has(p.id)), synced };
+  }
 
   // ---------- the list and settings ----------
   const KEY = "gx-stock-v1";
@@ -5192,6 +5202,7 @@ window.GallerySolver = (${solverSrc})(window);
       else if (a === "start") start();
       else if (a === "stop" && run) { run.stopped = true; log("Stopping\u2026"); }
       else if (a === "add") addPicked();
+      else if (a === "addrating") addRating();
       else if (a === "import") root.querySelector("input[type=file]").click();
       else if (a === "clear") { if (confirmClear()) { s.list = []; save(s); draw(); } }
       else if (a === "setall") { s.list.forEach(p => { p.price = s.price; }); save(s); draw(); }
@@ -5234,6 +5245,21 @@ window.GallerySolver = (${solverSrc})(window);
     if (i >= 0) s.list[i] = row; else s.list.push(row);
     save(s); box.value = ""; draw();
   }
+  async function addRating() {
+    const s = load(), rating = Number(root.querySelector("input.rt").value), price = Number(root.querySelector("input.rp").value) || s.price;
+    if (!(rating >= 75 && rating <= 99)) { flash("Enter a gold rating (75 or higher)."); return; }
+    const { players, synced } = await fodderOf(rating);
+    if (!players.length) { flash(`Couldn't find any ${rating}-rated gold players (EA's player list may not have loaded yet; open the Transfer Market once).`); return; }
+    let added = 0;
+    for (const p of players) {
+      const row = { id: p.id, name: p.name, r: p.r, price }, i = s.list.findIndex(x => x.id === p.id);
+      if (i >= 0) s.list[i] = row; else { s.list.push(row); added++; }
+    }
+    s.list.sort((a, b) => (b.r - a.r) || a.name.localeCompare(b.name));
+    s.lastRating = rating; s.ratingPrice = price;
+    save(s); draw();
+    flash(`Added ${added} ${rating}-rated gold player${added === 1 ? "" : "s"} at ${fmt(price)}${players.length > added ? ` (${players.length - added} already listed, price updated)` : ""}.${synced ? "" : " Heroes can't be told apart without Gallery Sync here; at a fodder price they won't be bought anyway."}`);
+  }
   function showFab(on) { ensure(); fab.hidden = !on; }
   function closePanel() { if (root) root.querySelector(".wrap").hidden = true; }
   function draw() {
@@ -5259,6 +5285,11 @@ window.GallerySolver = (${solverSrc})(window);
         <button class="btn" data-a="add" ${going ? "disabled" : ""}>Add</button>
       </div>
       <div class="row" style="margin-top:8px">
+        <label>All gold fodder rated <input type="number" class="rt" min="75" max="99" value="${s.lastRating || 87}" style="width:60px" ${going ? "disabled" : ""}></label>
+        <label>at <input type="number" class="rp" step="50" min="200" value="${s.ratingPrice || s.price}" ${going ? "disabled" : ""}></label>
+        <button class="btn" data-a="addrating" ${going ? "disabled" : ""}>Add rating</button>
+      </div>
+      <div class="row" style="margin-top:8px">
         <button class="btn" data-a="import" ${going ? "disabled" : ""}>Import FUTNEXT filters\u2026</button><input type="file" accept=".json,application/json" hidden>
         <button class="btn" data-a="setall" ${going || !s.list.length ? "disabled" : ""}>Set all prices to ${fmt(s.price)}</button>
         <button class="btn" data-a="clear" ${going || !s.list.length ? "disabled" : ""}>Clear list</button>
@@ -5275,6 +5306,7 @@ window.GallerySolver = (${solverSrc})(window);
       ${run && run.log.length ? `<pre>${esc(run.log.join("\n"))}</pre>` : ""}
     </div>`;
   }
+  window.__gxStockReset = () => { index = null; };
   window.__gxStock = { start: () => start(), stop: () => { if (run) run.stopped = true; }, state: () => run, importFutnext };
 })();
 

@@ -1052,6 +1052,19 @@ with sync_playwright() as p:
             # FUTNEXT filters import
             imp = xp.evaluate("""window.__gxStock.importFutnext({ filters: { x: { playerData: { id: 224232, commonName: 'Barella', rating: 87 }, criteria: { maxBuy: 7500 } } } })""")
             assert imp == [{"id": 224232, "name": "Barella", "r": 87, "price": 7500}], imp
+            # Add a whole rating: every regular gold of that rating (not Icons, not Heroes known from Gallery Sync)
+            xp.evaluate("""() => {
+              window.__gxStockReset && window.__gxStockReset();
+              localStorage.setItem('gx-stock-v1', JSON.stringify({ price: 7500, skipOwned: true, spend: 0, list: [{ id: 901, name: 'Z', r: 86, price: 9000 }] }));
+              window.__gxPlayers = [{ id: 901, r: 86, name: 'Zed' }, { id: 902, r: 86, name: 'Yan' }, { id: 903, r: 86, name: 'Hero' }, { id: 904, r: 87, name: 'Other' }, { id: 905, r: 86, name: 'Icon', legend: true }];
+              window.__gxApi.marketCards = async () => [{ id: '903', defId: 903, rareflag: 72 }, { id: '901', defId: 901, rareflag: 1 }];
+            }""")
+            sh.locator("button[data-a=close]").click(); sh.locator(".fab").click()
+            sh.locator("input.rt").fill("86"); sh.locator("input.rp").fill("3000")
+            sh.locator("button[data-a=addrating]").click()
+            xp.wait_for_timeout(400)
+            lst = xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => [p.id, p.price])")
+            assert sorted(lst) == [[901, 3000], [902, 3000]], lst
             sh.locator("button[data-a=close]").click()
             print("ok  club stocking: searches the list round-robin (a player with no listing waits for the next pass), skips players you own tradeable, buys the cheapest at or under the price, sends new players to the club, swaps an untradeable club copy and moves it to SBC storage; imports FUTNEXT filters")
             print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch; a Hero in a Regular search is dropped after one look; by player name, it suggests the name and bids only on that player")

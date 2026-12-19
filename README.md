@@ -132,6 +132,7 @@ EA doesn't allow automated trading and watches for it. It paces itself (2-4 s be
 
 The **STOCK CLUB** button appears on the Transfers screens. Add players by name (or **Import FUTNEXT filters…** to load a FUTNEXT filters file, with each filter's max Buy Now as the price) and set a max price for each. **Start** buys one of each at or below its price, always taking the cheapest listing.
 
+- **Add rating** adds every regular gold card of one rating (e.g. all 28 non-special 87s) at one price. Icons are left out, and Heroes too when this browser has Gallery Sync.
 - It searches the list in turns: one search per player, then on to the next. A player with nothing listed gets searched again on the next pass, so the whole list moves at once.
 - Players you already own a tradeable copy of are skipped (you can turn this off).
 - No copy in your club: the new card goes to your club. An untradeable copy in your club: the new card is swapped in and the untradeable copy goes to SBC storage. A tradeable copy already there: the new card goes to your transfer list.
