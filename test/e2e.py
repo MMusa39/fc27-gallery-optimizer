@@ -1013,6 +1013,47 @@ with sync_playwright() as p:
             bh.locator("button[data-a=close]").click()
             byname = xp.evaluate("window.__bids.map(b => window.__market2.find(x => x._auction.tradeId === b[0]).definitionId)")
             assert byname == [601], (byname, xp.evaluate("window.__gxBid.state().log.slice(0, 5)"))
+            # Club stocking: round-robin over the list, one buy each at or under the price, then club / swap + storage.
+            xp.evaluate("""() => {
+              window.__gxStockGapMs = 5;
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              const card = (id, def, bin, tradeable) => ({ id, definitionId: def, isTradeable: () => tradeable, isPlayer: () => true,
+                _auction: { tradeId: 'T' + id, buyNowPrice: bin, currentBid: 0, startingBid: 150, expires: 3000 } });
+              window.__sk = { searches: [], buys: [], moves: [] };
+              // 801 has no club copy; 802 has an untradeable one; 803 has a tradeable one (skipped); 804 shows up only on its 2nd search
+              const club = [card(1, 802, 0, false), card(2, 803, 0, true)];
+              const market = [card(11, 801, 7600, true), card(12, 801, 7400, true), card(13, 801, 7300, true), card(14, 802, 7500, true)];
+              window.__gxApi.pageAll = async (fn, label) => (label === 'club' ? club : []);
+              S.Item.clearTransferMarketCache = () => {};
+              S.Item.searchTransferMarket = c => {
+                const d = c.defId[0]; window.__sk.searches.push(d);
+                if (d === 804 && window.__sk.searches.filter(x => x === 804).length === 2) market.push(card(15, 804, 7000, true));
+                return obs({ success: true, status: 200, data: { items: market.filter(x => x.definitionId === d && x._auction.buyNowPrice <= c.maxBuy && x._auction.buyNowPrice >= (c.minBuy || 0)) } });
+              };
+              S.Item.bid = (it, amt) => { window.__sk.buys.push([it.id, amt]); market.splice(market.indexOf(it), 1); return obs({ success: true, status: 200 }); };
+              S.Item.move = (items, pile, swap) => { window.__sk.moves.push([items.map(i => i.id), pile, !!swap]); return obs({ success: true, status: 200 }); };
+              S.Item.requestUnassignedItems = () => obs({ success: true, status: 200, response: { items: [club[0]] } });
+              repositories.Item.isPileFull = () => false;
+              localStorage.setItem('gx-stock-v1', JSON.stringify({ price: 7500, skipOwned: true, spend: 0, list: [
+                { id: 801, name: 'A', r: 87, price: 7500 }, { id: 802, name: 'B', r: 87, price: 7500 }, { id: 803, name: 'C', r: 87, price: 7500 }, { id: 804, name: 'D', r: 87, price: 7500 }] }));
+            }""")
+            sh = xp.locator("#gx-stock-host")
+            sh.locator(".fab").wait_for(state="visible", timeout=3000)
+            sh.locator(".fab").click()
+            sh.locator("button[data-a=start]").click()
+            for _ in range(600):
+                if xp.evaluate("!!(window.__gxStock.state() && window.__gxStock.state().done)"): break
+                xp.wait_for_timeout(100)
+            sk, slog = xp.evaluate("window.__sk"), xp.evaluate("window.__gxStock.state().log")
+            assert sk["searches"] == [801, 802, 804, 804], (sk["searches"], slog)        # round robin; 803 skipped; 804 retried next pass
+            assert sk["buys"] == [[13, 7300], [14, 7500], [15, 7000]], sk["buys"]          # cheapest at/under price, never 7600
+            assert sk["moves"] == [[[13], 7, False], [[14], 7, True], [[1], 10, False], [[15], 7, False]], sk["moves"]  # club; swap + old to storage; club
+            assert slog[0].endswith("Done: bought 3 for 21,800 coins."), slog
+            # FUTNEXT filters import
+            imp = xp.evaluate("""window.__gxStock.importFutnext({ filters: { x: { playerData: { id: 224232, commonName: 'Barella', rating: 87 }, criteria: { maxBuy: 7500 } } } })""")
+            assert imp == [{"id": 224232, "name": "Barella", "r": 87, "price": 7500}], imp
+            sh.locator("button[data-a=close]").click()
+            print("ok  club stocking: searches the list round-robin (a player with no listing waits for the next pass), skips players you own tradeable, buys the cheapest at or under the price, sends new players to the club, swaps an untradeable club copy and moves it to SBC storage; imports FUTNEXT filters")
             print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch; a Hero in a Regular search is dropped after one look; by player name, it suggests the name and bids only on that player")
         ext.close()
 

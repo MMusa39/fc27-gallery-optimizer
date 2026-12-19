@@ -128,6 +128,16 @@ In FC 27 every regular card has the same rarity code, so "rare" and "common" can
 
 EA doesn't allow automated trading and watches for it. It paces itself (2-4 s between searches, 1-2 s between bids), stops at the first captcha, coins or permission error, and stops after 400 searches. Bids hold your coins until you're outbid.
 
+## Stock club
+
+The **STOCK CLUB** button appears on the Transfers screens. Add players by name (or **Import FUTNEXT filters…** to load a FUTNEXT filters file, with each filter's max Buy Now as the price) and set a max price for each. **Start** buys one of each at or below its price, always taking the cheapest listing.
+
+- It searches the list in turns: one search per player, then on to the next. A player with nothing listed gets searched again on the next pass, so the whole list moves at once.
+- Players you already own a tradeable copy of are skipped (you can turn this off).
+- No copy in your club: the new card goes to your club. An untradeable copy in your club: the new card is swapped in and the untradeable copy goes to SBC storage. A tradeable copy already there: the new card goes to your transfer list.
+- Safety, taken from FUTNEXT's safe settings: 3–4 s between searches, a few seconds' pause every 25–30 searches, one buy per search, a stop on the first 401/429/458 (captcha)/470 (coins)/494/512/521, and a stop after 400 searches or a 60–120 min run. There is also an optional spend limit.
+- It only ever buys with Buy Now at or under your price, and never lists or sells anything.
+
 ## Where the Gallery history comes from
 
 EA attaches an `isCollected` flag to every item it sends: true means that card version is in your Gallery history. The Web App ignores the flag, so the extension copies it onto each item as it loads. **Sync Gallery history** then runs the Web App's concept-player search over every player definition in the game and keeps the results marked `isCollected`.

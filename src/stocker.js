@@ -1,0 +1,350 @@
+// Club stocking: on the Transfers screens, buys one of each player on your list at or below the price you
+// set (Buy Now), then puts it in your club: straight in if you have no copy; if you have an untradeable copy,
+// swaps the bought card in and sends the untradeable one to SBC storage. Paced and guarded like FUTNEXT's
+// trader (the settings from your FUTNEXT filters file): 3-4 s between searches, a short pause every 25-30
+// searches, one buy per search, and it stops at the first error EA sends that signals trouble.
+(function () {
+  "use strict";
+  if (window.__gxStockLoaded) return;
+  window.__gxStockLoaded = true;
+  const svc = () => (typeof services !== "undefined" ? services : window.services); // eslint-disable-line no-undef
+  const A = () => window.__gxApi || {};
+  const fmt = n => Math.round(n).toLocaleString("en-US");
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
+  const gap = (lo, hi) => (window.__gxStockGapMs != null ? window.__gxStockGapMs : rnd(lo, hi));
+
+  // ---------- EA calls ----------
+  const observe = o => (A().observe ? A().observe(o) : new Promise(res => o.observe(window, (x, r) => { x.unobserve(window); res(r); })));
+  const itemsOf = r => (r && ((r.data && r.data.items) || (r.response && r.response.items))) || [];
+  const errOf = r => (r && (r.error && (r.error.code || r.error) || r.status)) || 0;
+  const auction = it => { try { return it._auction || it.getAuctionData(); } catch (_) { return null; } };
+  const TIERS = [{ min: 100000, inc: 1000 }, { min: 50000, inc: 500 }, { min: 10000, inc: 250 }, { min: 1000, inc: 100 }, { min: 150, inc: 50 }, { min: 0, inc: 150 }];
+  const tiers = () => (window.UTCurrencyInputControl && UTCurrencyInputControl.PRICE_TIERS) || TIERS; // eslint-disable-line no-undef
+  const nextStep = v => (v < 150 ? 150 : v + tiers().find(t => v >= t.min).inc);
+  const PILE = () => Object.assign({ CLUB: 7, TRANSFER: 5, PURCHASED: 6, STORAGE: 10 }, window.ItemPile || {});
+  const full = p => { try { return repositories.Item.isPileFull(p); } catch (_) { return false; } }; // eslint-disable-line no-undef
+  const is = (o, m) => { try { return !!o[m](); } catch (_) { return false; } };
+  // EA errors that stop a run (from your FUTNEXT safety settings): signed out, too many requests, captcha,
+  // not enough coins, and the server-side refusals.
+  const STOP_ON = { 401: "EA signed you out", 429: "EA says too many requests", 458: "EA wants a captcha", 470: "not enough coins", 494: "EA refused the request (494)", 512: "EA refused the request (512)", 521: "EA refused the request (521)" };
+  const LOST = 461; // someone else bought it first
+
+  // ---------- players by name ----------
+  let index = null;
+  async function playerIndex() {
+    if (index) return index;
+    if (Array.isArray(window.__gxPlayers)) return (index = window.__gxPlayers.map(p => Object.assign({ key: (p.name || "").toLowerCase() }, p)));
+    const url = performance.getEntriesByType("resource").map(e => e.name).find(n => /\/items\/web\/players\.json/.test(n));
+    if (!url) return [];
+    const pj = await (await fetch(url)).json();
+    const fold = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    index = [...(pj.Players || []), ...(pj.LegendsPlayers || [])].map(p => {
+      const fullName = [p.f, p.l].filter(Boolean).join(" "), name = p.c || fullName;
+      return { id: p.id, r: p.r, name, key: fold(name + " " + fullName) };
+    });
+    return index;
+  }
+  const labelOf = p => `${p.name} (${p.r})`;
+
+  // ---------- the list and settings ----------
+  const KEY = "gx-stock-v1";
+  const load = () => { try { return Object.assign({ list: [], price: 7500, skipOwned: true, spend: 0 }, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { return { list: [], price: 7500, skipOwned: true, spend: 0 }; } };
+  const save = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (_) {} };
+  // A FUTNEXT filters file: { filters: { NAME: { playerData: { id, firstName, lastName, commonName, rating }, criteria: { maxBuy }, baseSetting: { buySetting: { buyPrice } } } } }
+  function importFutnext(json) {
+    const out = [];
+    for (const [k, f] of Object.entries((json && json.filters) || {})) {
+      if (!f || !f.playerData || !f.playerData.id) continue;
+      const p = f.playerData;
+      const price = Number((f.criteria && f.criteria.maxBuy) || (f.baseSetting && f.baseSetting.buySetting && f.baseSetting.buySetting.buyPrice) || 0);
+      out.push({ id: Number(p.id), name: p.commonName || [p.firstName, p.lastName].filter(Boolean).join(" ") || k, r: p.rating || 0, price });
+    }
+    return out;
+  }
+
+  // ---------- your club ----------
+  async function clubCopies() {
+    const api = A(), map = new Map();
+    const items = api.pageAll ? await api.pageAll(c => svc().Club.search(c), "club") : [];
+    for (const it of items) {
+      if (!it || (it.isPlayer && !it.isPlayer()) || is(it, "isLimitedUse")) continue;
+      if (!map.has(it.definitionId)) map.set(it.definitionId, []);
+      map.get(it.definitionId).push(it);
+    }
+    return map;
+  }
+
+  // ---------- the run ----------
+  let run = null;
+  const stop = msg => Object.assign(new Error(msg), { stop: true });
+  const log = m => { if (!run) return; run.log.unshift(new Date().toLocaleTimeString() + "  " + m); run.log.length = Math.min(run.log.length, 120); draw(); };
+  const MAX_SEARCHES = 400;
+
+  // One market search for a player, Buy Now at or below the price. The minimum Buy Now steps up 0 -> 700 and
+  // back on each search (as FUTNEXT's "random min buy" does) so EA doesn't hand back a cached result.
+  async function searchFor(p) {
+    if (run.searches >= MAX_SEARCHES) throw stop(`Stopped after ${MAX_SEARCHES} searches to stay well under EA's limits.`);
+    if (run.searches && run.searches >= run.nextPause) {
+      log(`Pausing a few seconds after ${run.searches} searches.`);
+      await sleep(gap(3000, 5000));
+      run.nextPause = run.searches + Math.round(rnd(25, 30));
+    }
+    await sleep(gap(3000, 4000));
+    if (run.stopped) return [];
+    run.minBuy = nextStep(run.minBuy) > 700 || nextStep(run.minBuy) >= p.price ? 0 : nextStep(run.minBuy);
+    const c = new UTSearchCriteriaDTO(); // eslint-disable-line no-undef
+    c.type = "player"; c.defId = [p.id]; c.maxBuy = p.price;
+    if (run.minBuy) c.minBuy = run.minBuy;
+    try { svc().Item.clearTransferMarketCache(); } catch (_) {}
+    const r = await observe(svc().Item.searchTransferMarket(c, 1));
+    run.searches++;
+    if (!r || !r.success) {
+      const code = errOf(r);
+      if (STOP_ON[code]) throw stop(`Stopped: ${STOP_ON[code]}.`);
+      if (++run.errors >= 3) throw stop(`EA keeps refusing searches (status ${code}). Stopped.`);
+      log(`Search refused (status ${code}).`);
+      return [];
+    }
+    run.errors = 0;
+    return itemsOf(r).filter(it => it.definitionId === p.id && (auction(it) || {}).buyNowPrice > 0 && auction(it).buyNowPrice <= p.price);
+  }
+
+  async function buy(it, price) {
+    await sleep(gap(400, 900));
+    const r = await observe(svc().Item.bid(it, price)); // a bid at the Buy Now price buys it
+    if (r && r.success) return true;
+    const code = errOf(r);
+    if (STOP_ON[code]) throw stop(`Stopped: ${STOP_ON[code]}.`);
+    if (code === LOST) return false;
+    if (++run.errors >= 3) throw stop(`EA keeps refusing purchases (status ${code}). Stopped.`);
+    log(`Purchase refused (status ${code}).`);
+    return false;
+  }
+
+  // Puts a bought card in the club. With an untradeable copy there: swap, and send that copy to SBC storage.
+  async function place(it, p) {
+    const P = PILE(), copies = (run.club.get(p.id) || []).filter(c => c.id !== it.id);
+    const untradeable = copies.find(c => !is(c, "isTradeable"));
+    await sleep(gap(800, 1500));
+    if (!copies.length) {
+      const r = await observe(svc().Item.move([it], P.CLUB));
+      if (!(r && r.success)) throw stop(`Bought ${p.name}, but couldn't move them to your club (status ${errOf(r)}); they're in unassigned. Stopped so nothing piles up there.`);
+      run.club.set(p.id, [it]);
+      return "sent to your club";
+    }
+    if (!untradeable) {
+      if (full(P.TRANSFER)) throw stop(`Bought ${p.name}; you already have a tradeable copy and your transfer list is full, so they're in unassigned. Stopped.`);
+      const r = await observe(svc().Item.move([it], P.TRANSFER));
+      if (!(r && r.success)) throw stop(`Bought ${p.name}, but couldn't move them (status ${errOf(r)}); they're in unassigned. Stopped.`);
+      return "you already had a tradeable copy, so it went to your transfer list";
+    }
+    const r = await observe(svc().Item.move([it], P.CLUB, true)); // swap with the club's copy
+    if (!(r && r.success)) throw stop(`Bought ${p.name}, but the swap with your club copy failed (status ${errOf(r)}); the new card is in unassigned. Stopped.`);
+    run.club.set(p.id, [it, ...copies.filter(c => c !== untradeable)]);
+    // The swapped-out untradeable is now in unassigned: send it to SBC storage.
+    await sleep(gap(800, 1500));
+    let old = null;
+    try {
+      try { repositories.Item.setDirty(P.PURCHASED); } catch (_) {} // eslint-disable-line no-undef
+      const u = await observe(svc().Item.requestUnassignedItems());
+      old = itemsOf(u).find(x => x.id === untradeable.id) || itemsOf(u).find(x => x.definitionId === p.id && !is(x, "isTradeable"));
+    } catch (_) {}
+    if (!old) return "swapped into your club (couldn't find the old copy in unassigned to move to storage)";
+    if (full(P.STORAGE)) return "swapped into your club; SBC storage is full, so the untradeable copy is in unassigned";
+    await sleep(gap(800, 1500));
+    const m = await observe(svc().Item.move([old], P.STORAGE));
+    return m && m.success ? "swapped into your club, and the untradeable copy went to SBC storage" : `swapped into your club; couldn't move the untradeable copy to storage (status ${errOf(m)})`;
+  }
+
+  async function start() {
+    if (run && !run.done) return;
+    const s = load();
+    const list = s.list.filter(p => p.id && p.price > 0);
+    run = { done: false, stopped: false, log: [], searches: 0, errors: 0, bought: 0, spent: 0, minBuy: 0, nextPause: Math.round(rnd(25, 30)),
+      until: Date.now() + rnd(60, 120) * 60e3, status: {}, s };
+    draw();
+    try {
+      if (!list.length) throw stop("Add some players to the list first.");
+      log("Reading your club\u2026");
+      run.club = await clubCopies();
+      let todo = [];
+      for (const p of list) {
+        const mine = (run.club.get(p.id) || []);
+        if (s.skipOwned && mine.some(c => is(c, "isTradeable"))) { run.status[p.id] = "owned"; continue; }
+        run.status[p.id] = "looking";
+        todo.push(p);
+      }
+      log(`Stocking ${todo.length} player${todo.length === 1 ? "" : "s"}${list.length > todo.length ? ` (${list.length - todo.length} skipped: you already own a tradeable copy)` : ""}. Runs until all are bought, for up to ${Math.round((run.until - Date.now()) / 60e3)} min.`);
+      while (todo.length && !run.stopped) {
+        if (Date.now() > run.until) throw stop("Stopped: reached the run-time limit (as in your FUTNEXT safety settings). Start again later for the rest.");
+        for (const p of todo.slice()) {
+          if (run.stopped) break;
+          if (s.spend > 0 && run.spent >= s.spend) throw stop(`Reached your spend limit of ${fmt(s.spend)}.`);
+          const found = await searchFor(p);
+          if (run.stopped) break;
+          if (!found.length) continue;
+          const it = found.reduce((a, b) => (auction(b).buyNowPrice < auction(a).buyNowPrice ? b : a));
+          const price = auction(it).buyNowPrice;
+          if (s.spend > 0 && run.spent + price > s.spend) { log(`${p.name} is ${fmt(price)}, which would pass your spend limit; skipping for now.`); continue; }
+          if (!(await buy(it, price))) { log(`Missed ${p.name} at ${fmt(price)} (someone was quicker).`); continue; }
+          run.bought++; run.spent += price; run.status[p.id] = "bought " + fmt(price);
+          const where = await place(it, p);
+          log(`Bought ${p.name} for ${fmt(price)}: ${where}.`);
+          todo = todo.filter(x => x !== p);
+          draw();
+        }
+      }
+      if (!run.stopped) throw stop(`Done: bought ${run.bought} for ${fmt(run.spent)} coins.`);
+      log("Stopped.");
+    } catch (e) {
+      log(e.stop ? e.message : "Stopped by an error: " + (e.message || e));
+    }
+    run.done = true;
+    draw();
+  }
+
+  // ---------- screens ----------
+  const live = new Set();
+  function hook(name) {
+    const C = window[name];
+    if (!C || !C.prototype || !C.prototype.viewDidAppear) return false;
+    if (C.prototype.__gxStock) return true;
+    const appear = C.prototype.viewDidAppear, leave = C.prototype.viewWillDisappear;
+    C.prototype.viewDidAppear = function () { const r = appear.apply(this, arguments); try { live.add(this); showFab(true); } catch (_) {} return r; };
+    C.prototype.viewWillDisappear = function () {
+      try { live.delete(this); if (!live.size && !(run && !run.done)) { showFab(false); closePanel(); } } catch (_) {}
+      return leave ? leave.apply(this, arguments) : undefined;
+    };
+    C.prototype.__gxStock = true;
+    return true;
+  }
+  const SCREENS = ["UTTransfersHubViewController", "UTMarketSearchFiltersViewController", "UTWatchListViewController"];
+  let tries = 0;
+  const timer = setInterval(() => { if (SCREENS.map(hook).every(Boolean) || ++tries > 300) clearInterval(timer); }, 1000);
+
+  // ---------- panel ----------
+  let host = null, root = null, fab = null;
+  const CSS = `
+    :host{all:initial} [hidden]{display:none!important}
+    .fab{position:fixed;right:18px;bottom:124px;z-index:2147483000;background:#7c5cff;color:#fff;border:0;border-radius:24px;padding:11px 18px;font:800 13px/1 system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer}
+    .fab.on{background:#22e3c3;color:#04201b}
+    .wrap{position:fixed;inset:0;z-index:2147483001;background:rgba(3,8,16,.72);display:flex;align-items:flex-start;justify-content:center;overflow:auto;font:14px/1.4 system-ui,sans-serif;color:#e8f0fb}
+    .card{background:#0c1626;border:1px solid #23344f;border-radius:16px;margin:28px 12px;width:min(760px,100%);padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+    h2{margin:0 0 4px;font-size:20px}.mut{color:#8ea3bd}.small{font-size:12px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}
+    .btn{background:#152338;border:1px solid #2a3d5a;color:inherit;border-radius:9px;padding:8px 13px;font:600 13px system-ui,sans-serif;cursor:pointer}
+    .btn.pri{background:#22e3c3;color:#04201b;border-color:#22e3c3}.btn.stop{background:#e2524f;border-color:#e2524f;color:#fff}.btn:disabled{opacity:.5;cursor:default}
+    label{display:flex;gap:8px;align-items:center;background:#101d31;border:1px solid #1f3049;border-radius:8px;padding:8px 10px}
+    input{background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px;font:inherit;width:90px}
+    table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}td,th{padding:5px 8px;border-bottom:1px solid #1c2b42;text-align:left}th{color:#8ea3bd;font-weight:600}
+    .x{background:none;border:0;color:#ff9b9b;cursor:pointer;font-size:12px}
+    .tag{display:inline-block;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700;background:#16263d}.tag.ok{background:#123c2f;color:#5ff0c4}.tag.own{background:#2a2a14;color:#e6d77a}
+    .note{background:#2a2108;border:1px solid #5a4510;color:#ffe2a0;border-radius:10px;padding:9px 12px;margin-top:12px;font-size:13px}
+    pre{background:#08111d;border:1px solid #1c2b42;border-radius:10px;padding:10px;max-height:220px;overflow:auto;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;margin-top:10px}
+  `;
+  function ensure() {
+    if (host) return;
+    host = document.createElement("div");
+    host.id = "gx-stock-host";
+    document.documentElement.appendChild(host);
+    root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>${CSS}</style><button class="fab" hidden>STOCK CLUB</button><div class="wrap" hidden></div>`;
+    fab = root.querySelector(".fab");
+    fab.addEventListener("click", () => { root.querySelector(".wrap").hidden = false; draw(); });
+    const wrap = root.querySelector(".wrap");
+    wrap.addEventListener("click", e => {
+      const t = e.target.closest("[data-a],[data-del]");
+      if (!t) { if (e.target === wrap) closePanel(); return; }
+      const s = load();
+      if (t.dataset.del) { s.list = s.list.filter(p => String(p.id) !== t.dataset.del); save(s); draw(); return; }
+      const a = t.dataset.a;
+      if (a === "close") closePanel();
+      else if (a === "start") start();
+      else if (a === "stop" && run) { run.stopped = true; log("Stopping\u2026"); }
+      else if (a === "add") addPicked();
+      else if (a === "import") root.querySelector("input[type=file]").click();
+      else if (a === "clear") { if (confirmClear()) { s.list = []; save(s); draw(); } }
+      else if (a === "setall") { s.list.forEach(p => { p.price = s.price; }); save(s); draw(); }
+    });
+    wrap.addEventListener("input", async e => {
+      const t = e.target;
+      if (!t.classList.contains("pl")) return;
+      const q = t.value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const all = await playerIndex();
+      const dl = root.querySelector("#gx-stock-pl");
+      if (!dl || q.length < 2) return;
+      dl.innerHTML = all.filter(p => p.key.includes(q)).sort((a, b) => b.r - a.r).slice(0, 30).map(p => `<option value="${esc(labelOf(p))}"></option>`).join("");
+    });
+    wrap.addEventListener("change", async e => {
+      const t = e.target, s = load();
+      if (t.type === "file" && t.files && t.files[0]) {
+        try {
+          const added = importFutnext(JSON.parse(await t.files[0].text()));
+          for (const p of added) { const i = s.list.findIndex(x => x.id === p.id); if (i >= 0) s.list[i] = p; else s.list.push(p); }
+          save(s); draw();
+          flash(`Imported ${added.length} player${added.length === 1 ? "" : "s"}.`);
+        } catch (err) { flash("Couldn't read that file: " + (err.message || err)); }
+        t.value = "";
+        return;
+      }
+      if (t.dataset.price) { const p = s.list.find(x => String(x.id) === t.dataset.price); if (p) p.price = Number(t.value) || 0; save(s); return; }
+      if (t.dataset.f === "skipOwned") s.skipOwned = t.checked;
+      else if (t.dataset.f) s[t.dataset.f] = Number(t.value) || 0;
+      save(s);
+    });
+  }
+  const confirmClear = () => true;
+  let flashMsg = "";
+  function flash(m) { flashMsg = m; draw(); setTimeout(() => { if (flashMsg === m) { flashMsg = ""; draw(); } }, 4000); }
+  async function addPicked() {
+    const box = root.querySelector("input.pl"), s = load();
+    const hit = (await playerIndex()).find(p => labelOf(p) === box.value);
+    if (!hit) { flash("Pick a player from the suggestions."); return; }
+    const i = s.list.findIndex(x => x.id === hit.id), row = { id: hit.id, name: hit.name, r: hit.r, price: s.price };
+    if (i >= 0) s.list[i] = row; else s.list.push(row);
+    save(s); box.value = ""; draw();
+  }
+  function showFab(on) { ensure(); fab.hidden = !on; }
+  function closePanel() { if (root) root.querySelector(".wrap").hidden = true; }
+  function draw() {
+    if (!root) return;
+    const going = run && !run.done, s = load();
+    fab.classList.toggle("on", !!going);
+    fab.textContent = going ? `STOCKING \u00b7 ${run.bought}` : "STOCK CLUB";
+    const wrap = root.querySelector(".wrap");
+    if (wrap.hidden) return;
+    const st = id => {
+      const v = run && run.status[id];
+      if (!v) return "";
+      if (v === "owned") return '<span class="tag own">owned (tradeable)</span>';
+      if (v.startsWith("bought")) return `<span class="tag ok">${esc(v)}</span>`;
+      return `<span class="tag">${esc(v)}</span>`;
+    };
+    const rows = s.list.map(p => `<tr><td>${esc(p.name)}</td><td>${p.r || ""}</td><td><input type="number" data-price="${p.id}" value="${p.price}" step="50" min="200" ${going ? "disabled" : ""}></td><td>${st(p.id)}</td><td>${going ? "" : `<button class="x" data-del="${p.id}">remove</button>`}</td></tr>`).join("");
+    wrap.innerHTML = `<div class="card">
+      <div class="row"><div><h2>Stock club</h2><div class="mut small">Buys one of each player on the list at or below its price (Buy Now), cheapest listing first. Each goes into your club; if you have an untradeable copy, the new card is swapped in and the untradeable goes to SBC storage.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
+      <div class="row" style="margin-top:12px">
+        <label style="flex:1">Player <input type="text" class="pl" list="gx-stock-pl" placeholder="type a name" style="flex:1;width:auto" ${going ? "disabled" : ""}><datalist id="gx-stock-pl"></datalist></label>
+        <label>Price <input type="number" data-f="price" value="${s.price}" step="50" min="200" ${going ? "disabled" : ""}></label>
+        <button class="btn" data-a="add" ${going ? "disabled" : ""}>Add</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" data-a="import" ${going ? "disabled" : ""}>Import FUTNEXT filters\u2026</button><input type="file" accept=".json,application/json" hidden>
+        <button class="btn" data-a="setall" ${going || !s.list.length ? "disabled" : ""}>Set all prices to ${fmt(s.price)}</button>
+        <button class="btn" data-a="clear" ${going || !s.list.length ? "disabled" : ""}>Clear list</button>
+        <span class="mut small">${esc(flashMsg)}</span>
+      </div>
+      ${s.list.length ? `<table><tr><th>Player</th><th>OVR</th><th>Max price</th><th>This run</th><th></th></tr>${rows}</table>` : '<div class="mut small" style="margin-top:10px">No players yet. Add some, or import a FUTNEXT filters file.</div>'}
+      <div class="row" style="margin-top:12px">
+        <label><input type="checkbox" data-f="skipOwned" ${s.skipOwned ? "checked" : ""} ${going ? "disabled" : ""} style="width:auto"> Skip players I already own a tradeable copy of</label>
+        <label>Spend limit <input type="number" data-f="spend" value="${s.spend}" step="1000" min="0" ${going ? "disabled" : ""}> (0 = none)</label>
+      </div>
+      <div class="note">This buys cards with your coins. Paced like your FUTNEXT safety settings: 3\u20134 s between searches, a short pause every 25\u201330 searches, one buy per search; it stops at the first 401, 429, 458 (captcha), 470 (coins), 494, 512 or 521 from EA, after 400 searches, or after a run of 60\u2013120 min. EA doesn't allow automated trading and watches for it.</div>
+      ${run ? `<div class="row" style="margin-top:10px"><span>Bought <b>${run.bought}</b></span><span>Spent <b>${fmt(run.spent)}</b></span><span>Searches <b>${run.searches}</b></span></div>` : ""}
+      <div class="row" style="margin-top:12px"><span class="sp"></span>${going ? `<button class="btn stop" data-a="stop">Stop</button>` : `<button class="btn pri" data-a="start" ${s.list.length ? "" : "disabled"}>Start</button>`}</div>
+      ${run && run.log.length ? `<pre>${esc(run.log.join("\n"))}</pre>` : ""}
+    </div>`;
+  }
+  window.__gxStock = { start: () => start(), stop: () => { if (run) run.stopped = true; }, state: () => run, importFutnext };
+})();
