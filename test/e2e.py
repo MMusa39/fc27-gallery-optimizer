@@ -1065,8 +1065,20 @@ with sync_playwright() as p:
             xp.wait_for_timeout(400)
             lst = xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => [p.id, p.price])")
             assert sorted(lst) == [[901, 3000], [902, 3000]], lst
+            sh.locator("button[data-del='902']").click()
+            assert xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.id)") == [901]
+            sh.locator("button[data-a=addrating]").click()
+            xp.wait_for_timeout(400)
+            assert sorted(xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.id)")) == [901, 902]  # adding the rating again brings it back
+            # Remove ones I own: 901 tradeable in the club goes; 902 untradeable stays
+            xp.evaluate("""() => { const c = (id, def, tr) => ({ id, definitionId: def, isTradeable: () => tr, isPlayer: () => true });
+              window.__gxApi.pageAll = async (fn, label) => (label === 'club' ? [c(51, 901, true), c(52, 902, false)] : []); }""")
+            sh.locator("button[data-a=dropowned]").click()
+            xp.wait_for_timeout(500)
+            assert xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.id)") == [902]
+            assert "Removed 1 you already own tradeable" in sh.locator(".card").inner_text()
             sh.locator("button[data-a=close]").click()
-            print("ok  club stocking: searches the list round-robin (a player with no listing waits for the next pass), skips players you own tradeable, buys the cheapest at or under the price, sends new players to the club, swaps an untradeable club copy and moves it to SBC storage; imports FUTNEXT filters")
+            print("ok  club stocking: searches the list round-robin (a player with no listing waits for the next pass), skips players you own tradeable, buys the cheapest at or under the price, sends new players to the club, swaps an untradeable club copy and moves it to SBC storage; imports FUTNEXT filters; Add rating adds a rating's regular golds, a player can be removed, and adding the rating again brings them back; Remove ones I own drops players with a tradeable club copy")
             print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch; a Hero in a Regular search is dropped after one look; by player name, it suggests the name and bids only on that player")
         ext.close()
 

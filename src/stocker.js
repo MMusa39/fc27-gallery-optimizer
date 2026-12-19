@@ -248,7 +248,7 @@
     label{display:flex;gap:8px;align-items:center;background:#101d31;border:1px solid #1f3049;border-radius:8px;padding:8px 10px}
     input{background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px;font:inherit;width:90px}
     table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}td,th{padding:5px 8px;border-bottom:1px solid #1c2b42;text-align:left}th{color:#8ea3bd;font-weight:600}
-    .x{background:none;border:0;color:#ff9b9b;cursor:pointer;font-size:12px}
+    .x{background:#2a1418;border:1px solid #5a2a30;border-radius:7px;color:#ff9b9b;cursor:pointer;font:600 12px system-ui,sans-serif;padding:4px 9px}
     .tag{display:inline-block;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700;background:#16263d}.tag.ok{background:#123c2f;color:#5ff0c4}.tag.own{background:#2a2a14;color:#e6d77a}
     .note{background:#2a2108;border:1px solid #5a4510;color:#ffe2a0;border-radius:10px;padding:9px 12px;margin-top:12px;font-size:13px}
     pre{background:#08111d;border:1px solid #1c2b42;border-radius:10px;padding:10px;max-height:220px;overflow:auto;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;margin-top:10px}
@@ -274,6 +274,7 @@
       else if (a === "stop" && run) { run.stopped = true; log("Stopping\u2026"); }
       else if (a === "add") addPicked();
       else if (a === "addrating") addRating();
+      else if (a === "dropowned") dropOwned();
       else if (a === "import") root.querySelector("input[type=file]").click();
       else if (a === "clear") { if (confirmClear()) { s.list = []; save(s); draw(); } }
       else if (a === "setall") { s.list.forEach(p => { p.price = s.price; }); save(s); draw(); }
@@ -331,6 +332,20 @@
     save(s); draw();
     flash(`Added ${added} ${rating}-rated gold player${added === 1 ? "" : "s"} at ${fmt(price)}${players.length > added ? ` (${players.length - added} already listed, price updated)` : ""}.${synced ? "" : " Heroes can't be told apart without Gallery Sync here; at a fodder price they won't be bought anyway."}`);
   }
+  // Takes players off the list when your club already has a tradeable copy of that card.
+  let checking = false;
+  async function dropOwned() {
+    if (checking) return;
+    checking = true; flash("Checking your club\u2026");
+    try {
+      const club = await clubCopies(), s = load();
+      const owned = s.list.filter(p => (club.get(p.id) || []).some(c => is(c, "isTradeable")));
+      s.list = s.list.filter(p => !owned.includes(p));
+      save(s);
+      flash(owned.length ? `Removed ${owned.length} you already own tradeable: ${owned.map(p => p.name).join(", ")}.` : "None of these are in your club as tradeable cards.");
+    } catch (e) { flash("Couldn't read your club: " + (e.message || e)); }
+    checking = false;
+  }
   function showFab(on) { ensure(); fab.hidden = !on; }
   function closePanel() { if (root) root.querySelector(".wrap").hidden = true; }
   function draw() {
@@ -347,7 +362,7 @@
       if (v.startsWith("bought")) return `<span class="tag ok">${esc(v)}</span>`;
       return `<span class="tag">${esc(v)}</span>`;
     };
-    const rows = s.list.map(p => `<tr><td>${esc(p.name)}</td><td>${p.r || ""}</td><td><input type="number" data-price="${p.id}" value="${p.price}" step="50" min="200" ${going ? "disabled" : ""}></td><td>${st(p.id)}</td><td>${going ? "" : `<button class="x" data-del="${p.id}">remove</button>`}</td></tr>`).join("");
+    const rows = s.list.map(p => `<tr><td>${esc(p.name)}</td><td>${p.r || ""}</td><td><input type="number" data-price="${p.id}" value="${p.price}" step="50" min="200" ${going ? "disabled" : ""}></td><td>${st(p.id)}</td><td>${going ? "" : `<button class="x" data-del="${p.id}" title="Remove ${esc(p.name)}">\u2715 remove</button>`}</td></tr>`).join("");
     wrap.innerHTML = `<div class="card">
       <div class="row"><div><h2>Stock club</h2><div class="mut small">Buys one of each player on the list at or below its price (Buy Now), cheapest listing first. Each goes into your club; if you have an untradeable copy, the new card is swapped in and the untradeable goes to SBC storage.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       <div class="row" style="margin-top:12px">
@@ -363,6 +378,7 @@
       <div class="row" style="margin-top:8px">
         <button class="btn" data-a="import" ${going ? "disabled" : ""}>Import FUTNEXT filters\u2026</button><input type="file" accept=".json,application/json" hidden>
         <button class="btn" data-a="setall" ${going || !s.list.length ? "disabled" : ""}>Set all prices to ${fmt(s.price)}</button>
+        <button class="btn" data-a="dropowned" ${going || !s.list.length ? "disabled" : ""}>Remove ones I own (tradeable)</button>
         <button class="btn" data-a="clear" ${going || !s.list.length ? "disabled" : ""}>Clear list</button>
         <span class="mut small">${esc(flashMsg)}</span>
       </div>
