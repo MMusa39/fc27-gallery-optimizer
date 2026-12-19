@@ -4016,6 +4016,10 @@ window.GallerySolver = (${solverSrc})(window);
     else if (a === "unexclude") { const f = loadF(); f.excluded = []; saveF(f); draw(); }
     else if (a === "solve") { if (!work && loadF().mode === "repeat") repeatNow(); else solveNow(); }
     else if (a === "placeround") placeRound();
+    else if (a === "asksubmit" && state.rep) { state.rep.confirm = true; draw(); }
+    else if (a === "nosubmit" && state.rep) { state.rep.confirm = false; draw(); }
+    else if (a === "dosubmit") submitRounds();
+    else if (a === "stopsubmit" && state.rep) { state.rep.halt = true; }
     else if (a === "combos") combosNow();
     else if (a === "backcombos") { state.result = null; state.msg = ""; draw(); }
     else if (a === "fill") placeNow();
@@ -4306,11 +4310,16 @@ window.GallerySolver = (${solverSrc})(window);
   // cards that pass your filters, sorted (SBC storage first if asked, then by rating, untradeables ahead of
   // tradeables at the same rating), each slot taking the first card that fits. A round that misses the squad
   // rating has its lowest cards swapped for the next ones up until it's reached. It never submits.
+  function setOf(ch) {
+    try {
+      const R = svc().SBC.repository;
+      const e = (R.sets && (R.sets.get(ch.setId) || R.sets.get(String(ch.setId)))) || (R.getSetById && R.getSetById(ch.setId));
+      return (e && (e.value || e)) || null;
+    } catch (_) { return null; }
+  }
   function repeatsLeft(ch) {
     try {
-      const sets = svc().SBC.repository.sets;
-      const e = sets.get(ch.setId) || sets.get(String(ch.setId));
-      const set = e && (e.value || e);
+      const set = setOf(ch);
       if (!set) return { n: Infinity, text: "unknown" };
       if (set.repeatabilityMode === "UNLIMITED") return { n: Infinity, text: "unlimited" };
       if (set.repeatabilityMode === "NON_REPEATABLE") return { n: 1, text: "once (not repeatable)", multi: set.challengesCount > 1 };
@@ -4401,8 +4410,58 @@ window.GallerySolver = (${solverSrc})(window);
       ${R.stop ? `<div class="note">${esc(R.stop)}</div>` : ""}
       ${R.left.multi ? `<div class="note">This set has more than one challenge; the plan covers only this one.</div>` : ""}
       ${R.unmodelled ? `<div class="note">Some requirements aren't modelled (yellow); check them yourself.</div>` : ""}
-      <div class="row" style="margin-top:12px"><span class="mut small">Excluding a card plans every round again. Placing fills this squad with one round; it never submits. Submit it yourself, open the challenge again, and place the next round.</span><span class="sp"></span>${R.next < good ? `<button class="btn pri" data-a="placeround" ${state.busy ? "disabled" : ""}>Place round ${R.next + 1} in squad</button>` : ""}</div>
+      ${R.running ? `<div class="note good">Submitting round ${R.next + 1} of ${R.target}\u2026 <button class="btn" data-a="stopsubmit">Stop after this round</button></div>` : ""}
+      ${R.confirm && !R.running ? approveHtml(R) : ""}
+      <div class="row" style="margin-top:12px"><span class="mut small">Excluding a card plans every round again. "Place" fills this squad with one round for you to submit. "Submit rounds" does them all for you, after you approve the list.</span><span class="sp"></span>${R.next < good && !R.running ? `<button class="btn" data-a="placeround" ${state.busy ? "disabled" : ""}>Place round ${R.next + 1} in squad</button><button class="btn pri" data-a="asksubmit" ${state.busy ? "disabled" : ""}>Submit ${good - R.next} round${good - R.next === 1 ? "" : "s"}\u2026</button>` : ""}</div>
       ${rounds}`;
+  }
+  function approveHtml(R) {
+    const todo = R.rounds.slice(R.next).filter(r => !r.failed), cards = todo.flatMap(r => r.squad.map(q => q.card));
+    const trade = cards.filter(c => c.tradeable), top = cards.reduce((m, c) => Math.max(m, c.rating), 0);
+    return `<div class="note"><b>Submit ${todo.length} round${todo.length === 1 ? "" : "s"}?</b> This uses ${cards.length} cards, gone for good: ${cards.filter(c => c.storage).length} from SBC storage, ${trade.length} tradeable, highest rated ${top}. Each round is placed, checked against EA's own requirement check, then submitted, about 4 seconds apart. It stops at the first round that doesn't check out or that EA refuses.
+      <div class="row" style="margin-top:8px"><button class="btn pri" data-a="dosubmit">Yes, submit ${todo.length}</button><button class="btn" data-a="nosubmit">Cancel</button></div></div>`;
+  }
+  // Submits the planned rounds one after another, only after you approve. Before each submit, EA's own check
+  // of every requirement has to pass and the squad has to hold exactly the planned cards.
+  async function submitRounds() {
+    const R = state.rep, ch = current;
+    if (!R || !ch || state.busy || R.running) return;
+    const set = setOf(ch);
+    if (!set) { state.msg = "Couldn't find this SBC's set, so nothing was submitted."; R.confirm = false; draw(); return; }
+    const todo = R.rounds.slice(R.next).filter(r => !r.failed);
+    R.confirm = false; R.running = true; R.stop = ""; R.target = R.next + todo.length; R.halt = false;
+    state.busy = true; draw();
+    const wait = ms => new Promise(r => setTimeout(r, window.__gxSbcGapMs != null ? window.__gxSbcGapMs : ms));
+    const chemOn = () => { try { return !!svc().Chemistry.isFeatureEnabled(); } catch (_) { return true; } };
+    let done = 0, why = "";
+    try {
+      for (const rd of todo) {
+        if (R.halt) { why = "Stopped as you asked."; break; }
+        if (!ch.squad) { try { await A().observe(svc().SBC.loadChallenge(ch)); } catch (_) {} await wait(1500); }
+        const check = await fillSquad(ch, rd.squad.map(q => ({ index: q.index, card: q.card })));
+        state.check = check;
+        const want = rd.squad.map(q => String(q.card.id)).sort();
+        let have = [];
+        try { have = ch.squad.getPlayers().map(p => { const it = p && (p.getItem ? p.getItem() : p.item); return it && it.isValid && !it.isValid() ? null : it && it.id; }).filter(x => x != null && !(typeof x === "number" && x <= 0)).map(String).sort(); } catch (_) {}
+        if (have.join() !== want.join()) { why = `Round ${R.next + 1}: the squad didn't hold the planned cards after placing (a card may be gone), so it wasn't submitted.`; break; }
+        if (check.some(c => c.met === false)) { why = `Round ${R.next + 1}: EA says ${check.filter(c => c.met === false).map(c => c.label).join("; ")} isn't met, so it wasn't submitted.`; break; }
+        await wait(1500);
+        let res = await A().observe(svc().SBC.submitChallenge(ch, set, true, chemOn()));
+        if (res && !res.success && res.error && /CHEMISTRY/i.test(String(res.error.code || res.error))) {
+          await wait(500); try { svc().Chemistry.resetCustomProfiles && svc().Chemistry.resetCustomProfiles(); await A().observe(svc().Chemistry.requestChemistryProfiles()); } catch (_) {}
+          await wait(1000); res = await A().observe(svc().SBC.submitChallenge(ch, set, true, chemOn()));
+        }
+        if (!res || !res.success) { why = `EA refused round ${R.next + 1} (status ${(res && (res.status || (res.error && res.error.code))) || "?"}). Stopped.`; break; }
+        R.next++; done++;
+        state.msg = `Submitted ${done} of ${todo.length}\u2026`; draw();
+        await wait(2500 + Math.random() * 1500);
+      }
+    } catch (e) { why = "Stopped by an error: " + (e.message || e); }
+    R.running = false; state.busy = false;
+    state.msg = `Submitted ${done} round${done === 1 ? "" : "s"}.${why ? " " + why : ""}${done ? " Rewards are in your Store/Unassigned." : ""}`;
+    if (why) R.stop = why;
+    try { ch.onDataChange && ch.onDataChange.notify({ squad: ch.squad }); } catch (_) {}
+    draw();
   }
   async function placeRound() {
     const R = state.rep;

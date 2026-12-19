@@ -860,9 +860,34 @@ with sync_playwright() as p:
             placed = [x for x in xp.evaluate("window.__saved") if x is not None]
             assert sorted(str(x) for x in placed) == sorted(c["id"] for c in R3["rounds"][0]["cards"]), (placed, R3)
             assert not xp.evaluate("window.__submitted")
+            # Auto-submit, only after approval: 2 rounds allowed; each is placed, checked, then submitted
+            xp.evaluate("""() => { window.__rbSet = { id: 6, repeatabilityMode: 'REFRESH', challengesCount: 1, getRepeatsRemaining: () => 2 };
+              window.__gxSbcGapMs = 5; window.__subs = [];
+              services.SBC.submitChallenge = (ch, set, x, chem) => { window.__subs.push({ ids: window.__saved.filter(v => v != null).map(String).sort(), set: set.id });
+                return { observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, { success: true, status: 200 }), 5); } }; }; }""")
+            sb.locator("button[data-a=solve]").click()
+            sb.locator("button[data-a=asksubmit]").wait_for(timeout=30000)
+            planned = [sorted(c["id"] for c in r["cards"]) for r in rplan()["rounds"] if not r["failed"]]
+            assert len(planned) == 2, planned
+            assert xp.evaluate("window.__subs.length") == 0
+            sb.locator("button[data-a=asksubmit]").click()
+            assert "Submit 2 rounds?" in sb.locator(".card").inner_text() and xp.evaluate("window.__subs.length") == 0   # nothing until approved
+            sb.locator("button[data-a=nosubmit]").click()
+            sb.locator("button[data-a=asksubmit]").click(); sb.locator("button[data-a=dosubmit]").click()
+            sb.locator("text=Submitted 2 rounds").wait_for(timeout=20000)
+            subs = xp.evaluate("window.__subs")
+            assert [s["ids"] for s in subs] == planned and all(s["set"] == 6 for s in subs), (subs, planned)
+            # A round EA's own check rejects is not submitted
+            xp.evaluate("() => { window.__subs = []; window.__ch.isRequirementMet = () => false; }")
+            sb.locator("button[data-a=solve]").click()
+            sb.locator("button[data-a=asksubmit]").wait_for(timeout=30000)
+            sb.locator("button[data-a=asksubmit]").click(); sb.locator("button[data-a=dosubmit]").click()
+            sb.locator("text=Submitted 0 rounds").wait_for(timeout=20000)
+            assert xp.evaluate("window.__subs.length") == 0
+            xp.evaluate("() => { window.__ch.isRequirementMet = () => true; services.SBC.submitChallenge = () => { window.__submitted = true; throw new Error('must not submit'); }; }")
             xp.evaluate("() => { const f = JSON.parse(localStorage.getItem('gx-sbc-filters-v1')); f.mode = 'cheap'; f.excluded = []; localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f)); }")
             sb.locator("button[data-a=close]").click()
-            print(f"ok  SBC repeat (squad builder): gold up to 83, low to high, storage first: {n_good} rounds, each at squad rating 77+, no card or player twice; excluding a card plans again without it; EA's repeat limit caps the rounds; placing round 1 fills the squad and never submits")
+            print(f"ok  SBC repeat (squad builder): gold up to 83, low to high, storage first: {n_good} rounds, each at squad rating 77+, no card or player twice; excluding a card plans again without it; EA's repeat limit caps the rounds; placing round 1 fills the squad without submitting; Submit rounds asks first, then places, checks and submits each round (the planned cards, to the right set) and refuses a round EA's check fails")
             # Auto-bid on a simulated market: bids exactly the amount, only on fitting cards, stops when targets are full.
             assert not xp.evaluate("window.__bought")  # nothing above ever bid
             xp.evaluate("""() => {
