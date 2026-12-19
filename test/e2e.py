@@ -802,6 +802,65 @@ with sync_playwright() as p:
             assert len(got) == 10 and sorted(got) == sorted(want), (sorted(got), sorted(want))
             sb.locator("button[data-a=close]").click()
             print(f"ok  SBC solver, brick challenge (5 silver + 5 bronze): uses the lowest-rated free cards {sorted(got)}, keeping better ones")
+            # Repeat with squad builder: gold up to 83, ignore position, low to high, storage first; 10 open slots.
+            xp.evaluate("""() => {
+              const it = (id, rating, storage, tradeable, pid) => ({ id, definitionId: 300000 + (pid || id), databaseId: pid || id, rating, rareflag: 1, preferredPosition: 25, possiblePositions: [25],
+                isTradeable: () => tradeable, getTier: () => 3, isPlayer: () => true, __storage: storage });
+              const club = [], storage = [];
+              let n = 1;
+              for (let k = 0; k < 4; k++) storage.push(it(n++, 80, true, false));
+              for (const [r, c] of [[75, 10], [76, 5], [79, 5], [82, 5], [84, 5]]) for (let k = 0; k < c; k++) club.push(it(n++, r, false, k % 2 === 0));
+              club.push(it(n++, 75, false, false, 5));  // same player as card 5: never twice in one squad
+              window.__rbItems = { club, storage };
+              window.__gxApi.pageAll = async (fn, label) => (label === 'club' ? club : label === 'SBC storage' ? storage : []);
+              const q = (count, key, v, text) => ({ scope: 0, count, kvPairs: { _collection: { [key]: [v] } }, buildString: () => text });
+              window.__ch.eligibilityRequirements = [q(10, 17, 3, 'Gold: Min. 10 Players'), q(-1, 19, 77, 'Team Rating: Min. 77')];
+              window.__ch.setId = 6;
+              services.SBC.repository = { sets: { get: k => (String(k) === '6' ? { key: '6', value: window.__rbSet } : null) } };
+              window.__rbSet = { repeatabilityMode: 'UNLIMITED', challengesCount: 1, getRepeatsRemaining: () => 0 };
+              const f = JSON.parse(localStorage.getItem('gx-sbc-filters-v1') || '{}');
+              Object.assign(f, { mode: 'repeat', untradeableOnly: false, minRating: 40, maxRating: 83, quality: [3], specials: false, storage: true, rbStorageFirst: true, rbIgnorePos: true, rbSort: 'asc', rbMaxRounds: 20, excluded: [] });
+              localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f));
+              window.__saved = null;
+            }""")
+            fab.click()
+            sb.locator("button[data-a=solve]").click()
+            sb.locator("text=Repeat plan").wait_for(timeout=30000)
+            def rplan():
+                return xp.evaluate("""() => { const R = window.__gxSbcState().rep; return { rounds: R.rounds.map(r => ({ failed: r.failed || null, rating: window.GallerySBC.squadRating(r.squad.map(q => q.card)),
+                  cards: r.squad.map(q => ({ id: q.card.id, r: q.card.rating, st: !!q.card.storage, pid: q.card.playerId })) })), stop: R.stop, left: R.left.text }; }""")
+            R = rplan()
+            good = [r for r in R["rounds"] if not r["failed"]]
+            ids = [c["id"] for r in good for c in r["cards"]]
+            assert len(good) >= 2 and len(ids) == len(set(ids)), R
+            assert all(len(r["cards"]) == 10 and r["rating"] >= 77 for r in good), R          # every round reaches the squad rating
+            assert all(c["r"] <= 83 for r in R["rounds"] for c in r["cards"]), R               # nothing above 83
+            assert all(len({c["pid"] for c in r["cards"]}) == 10 for r in R["rounds"]), R      # never the same player twice
+            assert [c["st"] for c in good[0]["cards"]].count(True) == 4, good[0]               # SBC storage used first
+            assert R["left"] == "unlimited" and "Times you can complete it" in sb.locator(".card").inner_text()
+            n_good = len(good)
+            # Exclude a card: it is planned again without it
+            first = good[0]["cards"][0]["id"]
+            sb.locator(f"button[data-x='{first}']").first.click()
+            sb.locator("text=Repeat plan").wait_for(timeout=30000)
+            xp.wait_for_timeout(300)
+            R2 = rplan()
+            assert first not in [c["id"] for r in R2["rounds"] for c in r["cards"]], R2
+            # EA allows only 1 more: one round
+            xp.evaluate("window.__rbSet = { repeatabilityMode: 'REFRESH', challengesCount: 1, getRepeatsRemaining: () => 1 }")
+            sb.locator("button[data-a=solve]").click()
+            xp.wait_for_timeout(1500)
+            R3 = rplan()
+            assert len(R3["rounds"]) == 1 and R3["left"].startswith("1 more"), R3
+            # Place round 1: fills the squad (slot 0 is blocked), never submits
+            sb.locator("button[data-a=placeround]").click()
+            sb.locator("text=Placed round 1").wait_for(timeout=10000)
+            placed = [x for x in xp.evaluate("window.__saved") if x is not None]
+            assert sorted(str(x) for x in placed) == sorted(c["id"] for c in R3["rounds"][0]["cards"]), (placed, R3)
+            assert not xp.evaluate("window.__submitted")
+            xp.evaluate("() => { const f = JSON.parse(localStorage.getItem('gx-sbc-filters-v1')); f.mode = 'cheap'; f.excluded = []; localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f)); }")
+            sb.locator("button[data-a=close]").click()
+            print(f"ok  SBC repeat (squad builder): gold up to 83, low to high, storage first: {n_good} rounds, each at squad rating 77+, no card or player twice; excluding a card plans again without it; EA's repeat limit caps the rounds; placing round 1 fills the squad and never submits")
             # Auto-bid on a simulated market: bids exactly the amount, only on fitting cards, stops when targets are full.
             assert not xp.evaluate("window.__bought")  # nothing above ever bid
             xp.evaluate("""() => {

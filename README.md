@@ -104,6 +104,10 @@ Open an SBC in the Web App and click the blue **SBC SOLVER** button. It adapts t
 
 The exact optimiser is [GLPK](https://www.gnu.org/software/glpk/) (WebAssembly build from [glpk.js](https://github.com/jvail/glpk.js), in `vendor/glpk/`). Its JavaScript is part of `dist/gx.js` and its `glpk.wasm` downloads from this repository the first time you solve, so it updates like everything else and works from the phone bookmark too.
 
+### Repeat (squad builder)
+
+For repeatable SBCs, set **Mode** to **Repeat (squad builder)**. It fills the squad the way EA's squad builder does, round after round, from the cards that pass your filters (quality, rating range, untradeables only, specials): **Ignore position**, **Sort** rating low to high (or high to low), and **Prioritize SBC storage** (storage cards first). At the same rating, untradeables go before tradeables. If the SBC asks for a squad rating, a round's lowest cards are swapped for the next ones up until it's reached. **Solve repeats** shows how many times you can complete it (capped by how many repeats EA still allows and your "Up to" limit) and the players each round would use. **exclude** takes a card out and plans every round again. **Place round N in squad** fills the squad with that round; it never submits. Submit it yourself, open the challenge again, and place the next round.
+
 ## Auto-bid
 
 On the Transfers screens (hub, Search the Transfer Market, Transfer Targets) an **AUTO-BID** button appears. Choose a rating, quality and/or rarity, your **bid**, how soon the cards must end (e.g. within 5 minutes) and, optionally, a spend limit, then press **Start**.

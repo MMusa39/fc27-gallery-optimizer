@@ -3859,7 +3859,8 @@ window.GallerySolver = (${solverSrc})(window);
 
   // ---------- panel ----------
   const KEY = "gx-sbc-filters-v1";
-  const defaults = { minRating: 40, maxRating: 99, untradeableOnly: false, quality: [1, 2, 3], specials: true, excludeActive: true, storage: true, excluded: [], seconds: 8, buyIfNeeded: true, buyAlways: false, liveCheck: true };
+  const defaults = { minRating: 40, maxRating: 99, untradeableOnly: false, quality: [1, 2, 3], specials: true, excludeActive: true, storage: true, excluded: [], seconds: 8, buyIfNeeded: true, buyAlways: false, liveCheck: true,
+    mode: "cheap", rbIgnorePos: true, rbSort: "asc", rbStorageFirst: true, rbMaxRounds: 20 };
   const loadF = () => { try { return Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { return Object.assign({}, defaults); } };
   const saveF = f => { try { localStorage.setItem(KEY, JSON.stringify(f)); } catch (_) {} };
   let host = null, root = null, fab = null, state = { busy: false, msg: "", result: null, check: null };
@@ -3877,6 +3878,7 @@ window.GallerySolver = (${solverSrc})(window);
     .f{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
     label{display:flex;gap:8px;align-items:center;background:#101d31;border:1px solid #1f3049;border-radius:8px;padding:8px 10px}
     input[type=number]{width:62px;background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px}
+    select{background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px;font:inherit}
     .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}.stat{background:#101d31;border:1px solid #1f3049;border-radius:10px;padding:10px}.stat b{display:block;font-size:18px;margin-top:2px}
     table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}td,th{padding:6px 8px;border-bottom:1px solid #1c2b42;text-align:left}th{color:#8ea3bd;font-weight:600}
     .tag{display:inline-block;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700;background:#16263d}.tag.free{background:#123c2f;color:#5ff0c4}.tag.est{background:#3a2d12;color:#ffd36b}.tag.buy{background:#3a1d12;color:#ffb38a}.tag.ok{background:#123c2f;color:#5ff0c4}
@@ -3898,7 +3900,13 @@ window.GallerySolver = (${solverSrc})(window);
   }
   function showFab(on) { ensureHost(); fab.hidden = !on; }
   function closePanel() { if (root) root.querySelector(".wrap").hidden = true; }
-  function openPanel() { ensureHost(); state = { busy: false, msg: "", result: null, check: null }; root.querySelector(".wrap").hidden = false; draw(); }
+  let lastRep = null; // the repeat plan survives closing the panel (you submit a round, then come back)
+  function openPanel() {
+    ensureHost();
+    state = { busy: false, msg: "", result: null, check: null };
+    if (lastRep && current && lastRep.chId === current.id) state.rep = lastRep;
+    root.querySelector(".wrap").hidden = false; draw();
+  }
 
   function priceCell(c) {
     if (!c.tradeable) return '<span class="tag free">untradeable</span>';
@@ -3957,44 +3965,53 @@ window.GallerySolver = (${solverSrc})(window);
         <table><tr><th>Slot</th><th>Player</th><th>OVR</th><th>Chem</th><th>Value</th><th></th></tr>${rows}</table>
         <div class="row" style="margin-top:12px"><span class="mut small">Placing replaces the players in this squad${r.buys ? ". Cards to buy go in as placeholders: buy them yourself" : ""}. It never buys or submits; you press Submit.</span><span class="sp"></span><button class="btn pri" data-a="fill" ${state.busy ? "disabled" : ""}>Place in squad</button></div>`;
     } else if (r && !r.ok) res = `<div class="note">${esc(r.reason || "No squad found.")}</div>`;
+    const repeat = !wi && f.mode === "repeat";
+    if (repeat) res = state.rep ? repeatHtml(state.rep, f) : "";
     wrap.innerHTML = `<div class="card">
-      <div class="row"><div><h2>${esc(ch.name || "SBC")}</h2><div class="mut small">${wi ? `Cheapest cards to reach ${fmt(wi.target)} points${wi.done ? ` (${fmt(wi.done)} already submitted)` : ""}` : "Cheapest squad"} from your club${f.storage ? " and SBC storage" : ""}. Untradeable cards count as free; tradeable cards cost what you could sell them for.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
+      <div class="row"><div><h2>${esc(ch.name || "SBC")}</h2><div class="mut small">${wi ? `Cheapest cards to reach ${fmt(wi.target)} points${wi.done ? ` (${fmt(wi.done)} already submitted)` : ""}` : repeat ? "Fills the squad like EA's squad builder, round after round, to show how many times you can do this SBC" : "Cheapest squad"} from your club${f.storage ? " and SBC storage" : ""}. Untradeable cards count as free; tradeable cards cost what you could sell them for.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       ${slotErr ? `<div class="note">${esc(slotErr)}</div>` : ""}
       ${slots.length && slots.some(s => !s.brick && s.pos == null) ? `<div class="note">Couldn't read this formation's positions, so chemistry can't be worked out yet.</div>` : ""}
       <h3>Requirements</h3><div class="reqs">${reqs || '<span class="mut">None</span>'}</div>
       <h3>Filters</h3>
       <div class="f">
+        ${wi ? "" : `<label>Mode <select data-f="mode"><option value="cheap" ${repeat ? "" : "selected"}>Cheapest squad</option><option value="repeat" ${repeat ? "selected" : ""}>Repeat (squad builder)</option></select></label>`}
+        ${repeat ? `<label><input type="checkbox" data-f="rbIgnorePos" ${f.rbIgnorePos ? "checked" : ""}> Ignore position</label>
+        <label>Sort <select data-f="rbSort"><option value="asc" ${f.rbSort === "asc" ? "selected" : ""}>Rating low to high</option><option value="desc" ${f.rbSort === "desc" ? "selected" : ""}>Rating high to low</option></select></label>
+        <label><input type="checkbox" data-f="rbStorageFirst" ${f.rbStorageFirst ? "checked" : ""}> Prioritize SBC storage</label>
+        <label>Up to <input type="number" data-f="rbMaxRounds" value="${f.rbMaxRounds}" min="1" max="100"> rounds</label>` : ""}
         <label>Rating <input type="number" data-f="minRating" value="${f.minRating}" min="40" max="99"> to <input type="number" data-f="maxRating" value="${f.maxRating}" min="40" max="99"></label>
         <label><input type="checkbox" data-f="untradeableOnly" ${f.untradeableOnly ? "checked" : ""}> Only my untradeables (buys still suggested)</label>
         <label><input type="checkbox" data-q="1" ${q(1)}> Bronze <input type="checkbox" data-q="2" ${q(2)}> Silver <input type="checkbox" data-q="3" ${q(3)}> Gold</label>
         <label><input type="checkbox" data-f="specials" ${f.specials ? "checked" : ""}> Allow special cards</label>
         <label><input type="checkbox" data-f="excludeActive" ${f.excludeActive ? "checked" : ""}> Keep my active squad out</label>
         <label><input type="checkbox" data-f="storage" ${f.storage ? "checked" : ""}> Use SBC storage</label>
-        <label><input type="checkbox" data-f="buyIfNeeded" ${f.buyIfNeeded ? "checked" : ""}> Suggest cards to buy if my club can't do it</label>
-        <label><input type="checkbox" data-f="buyAlways" ${f.buyAlways ? "checked" : ""}> Also suggest cards to buy when that's cheaper than using my cards</label>
-        <label><input type="checkbox" data-f="liveCheck" ${f.liveCheck ? "checked" : ""}> Check prices on the market (3+ listed)</label>
-        ${wi ? "" : `<label>Search for <input type="number" data-f="seconds" value="${f.seconds}" min="3" max="60"> seconds</label>`}
+        ${repeat ? "" : `<label><input type="checkbox" data-f="buyIfNeeded" ${f.buyIfNeeded ? "checked" : ""}> Suggest cards to buy if my club can't do it</label>`}
+        ${repeat ? "" : `<label><input type="checkbox" data-f="buyAlways" ${f.buyAlways ? "checked" : ""}> Also suggest cards to buy when that's cheaper than using my cards</label>`}
+        ${repeat ? "" : `<label><input type="checkbox" data-f="liveCheck" ${f.liveCheck ? "checked" : ""}> Check prices on the market (3+ listed)</label>`}
+        ${wi || repeat ? "" : `<label>Search for <input type="number" data-f="seconds" value="${f.seconds}" min="3" max="60"> seconds</label>`}
         ${f.excluded.length ? `<label>${f.excluded.length} excluded card${f.excluded.length === 1 ? "" : "s"} <button class="x" data-a="unexclude">clear</button></label>` : ""}
       </div>
-      <div class="row" style="margin-top:14px"><span class="mut small">${esc(state.msg)}</span><span class="sp"></span>${wi ? `<button class="btn" data-a="combos" ${state.busy ? "disabled" : ""}>Rating combinations</button>` : ""}<button class="btn pri" data-a="solve" ${state.busy ? "disabled" : ""}>${state.busy ? "Solving…" : "Solve"}</button></div>
+      <div class="row" style="margin-top:14px"><span class="mut small">${esc(state.msg)}</span><span class="sp"></span>${wi ? `<button class="btn" data-a="combos" ${state.busy ? "disabled" : ""}>Rating combinations</button>` : ""}<button class="btn pri" data-a="solve" ${state.busy ? "disabled" : ""}>${state.busy ? "Solving…" : repeat ? "Solve repeats" : "Solve"}</button></div>
       ${res}
     </div>`;
   }
   function onChange(e) {
     const t = e.target, f = loadF();
     if (t.dataset.q) { const n = Number(t.dataset.q); f.quality = t.checked ? [...new Set([...f.quality, n])] : f.quality.filter(x => x !== n); }
-    else if (t.dataset.f) f[t.dataset.f] = t.type === "checkbox" ? t.checked : Number(t.value);
+    else if (t.dataset.f) f[t.dataset.f] = t.type === "checkbox" ? t.checked : t.tagName === "SELECT" ? t.value : Number(t.value);
     saveF(f);
+    if (t.dataset.f === "mode") { state.result = null; state.check = null; state.msg = ""; draw(); }
   }
   function onClick(e) {
     const t = e.target.closest("[data-a],[data-x],[data-combo]");
     if (!t) { if (e.target.classList.contains("wrap")) closePanel(); return; }
     if (t.dataset.combo != null) { comboNow(Number(t.dataset.combo)); return; }
-    if (t.dataset.x) { const f = loadF(); f.excluded = [...new Set([...f.excluded, t.dataset.x])]; saveF(f); solveNow(); return; }
+    if (t.dataset.x) { const f = loadF(); f.excluded = [...new Set([...f.excluded, t.dataset.x])]; saveF(f); if (!work && f.mode === "repeat") repeatNow(); else solveNow(); return; }
     const a = t.dataset.a;
     if (a === "close") closePanel();
     else if (a === "unexclude") { const f = loadF(); f.excluded = []; saveF(f); draw(); }
-    else if (a === "solve") solveNow();
+    else if (a === "solve") { if (!work && loadF().mode === "repeat") repeatNow(); else solveNow(); }
+    else if (a === "placeround") placeRound();
     else if (a === "combos") combosNow();
     else if (a === "backcombos") { state.result = null; state.msg = ""; draw(); }
     else if (a === "fill") placeNow();
@@ -4280,6 +4297,124 @@ window.GallerySolver = (${solverSrc})(window);
     catch (e) { state.result = { ok: false, kind: "work", reason: e.message || String(e) }; }
     state.busy = false; draw();
   }
+  // ---------- Repeat with squad builder ----------
+  // How often a repeatable SBC can be done from your cards, filled the way EA's squad builder does it: the
+  // cards that pass your filters, sorted (SBC storage first if asked, then by rating, untradeables ahead of
+  // tradeables at the same rating), each slot taking the first card that fits. A round that misses the squad
+  // rating has its lowest cards swapped for the next ones up until it's reached. It never submits.
+  function repeatsLeft(ch) {
+    try {
+      const sets = svc().SBC.repository.sets;
+      const e = sets.get(ch.setId) || sets.get(String(ch.setId));
+      const set = e && (e.value || e);
+      if (!set) return { n: Infinity, text: "unknown" };
+      if (set.repeatabilityMode === "UNLIMITED") return { n: Infinity, text: "unlimited" };
+      if (set.repeatabilityMode === "NON_REPEATABLE") return { n: 1, text: "once (not repeatable)", multi: set.challengesCount > 1 };
+      const n = Math.max(0, Number(set.getRepeatsRemaining ? set.getRepeatsRemaining() : (set.repeats || 0) - (set.timesCompleted || 0)) || 0);
+      return { n, text: `${n} more${set.repeatabilityMode === "REFRESH" ? " (until it refreshes)" : ""}`, multi: set.challengesCount > 1 };
+    } catch (_) { return { n: Infinity, text: "unknown" }; }
+  }
+  function repeatPlan(cards, slots, reqs, f, cap) {
+    const order = (a, b) => (f.rbStorageFirst ? (b.storage ? 1 : 0) - (a.storage ? 1 : 0) : 0) ||
+      (f.rbSort === "desc" ? b.rating - a.rating : a.rating - b.rating) ||
+      (a.tradeable ? 1 : 0) - (b.tradeable ? 1 : 0) || (a.rareflag > 1 ? 1 : 0) - (b.rareflag > 1 ? 1 : 0);
+    const pool = cards.slice().sort(order);
+    const byRating = cards.slice().sort((a, b) => a.rating - b.rating || order(a, b));
+    const fits = (c, pos) => f.rbIgnorePos || M.inPos(c, pos);
+    const needRating = reqs.filter(q => q.type === "teamRating" && q.op !== "<=").reduce((m, q) => Math.max(m, q.value), 0);
+    const used = new Set(), rounds = [];
+    let stop = "";
+    while (rounds.length < cap) {
+      const squad = [], players = new Set();
+      for (const sl of slots) {
+        const c = pool.find(x => !used.has(x.id) && !players.has(x.playerId) && fits(x, sl.pos));
+        if (!c) break;
+        squad.push({ index: sl.index, pos: sl.pos, card: c }); players.add(c.playerId); used.add(c.id);
+      }
+      if (squad.length < slots.length) {
+        squad.forEach(q => used.delete(q.card.id));
+        stop = rounds.length ? `Not enough cards left for another round (only ${squad.length} of ${slots.length} slots could be filled).` : `Your cards that pass these filters fill only ${squad.length} of ${slots.length} slots.`;
+        break;
+      }
+      // Raise the squad rating if the SBC asks for one: swap the lowest card for the next one up, and repeat.
+      for (let k = 0; needRating && M.squadRating(squad.map(q => q.card)) < needRating && k < 200; k++) {
+        const low = squad.slice().sort((a, b) => a.card.rating - b.card.rating);
+        let swapped = false;
+        for (const q of low) {
+          const others = new Set(squad.filter(x => x !== q).map(x => x.card.playerId));
+          const up = byRating.find(x => x.rating > q.card.rating && !used.has(x.id) && !others.has(x.playerId) && fits(x, q.pos));
+          if (!up) continue;
+          used.delete(q.card.id); used.add(up.id); q.card = up; swapped = true; break;
+        }
+        if (!swapped) break;
+      }
+      const ev = M.evaluate(squad.map(q => ({ slot: { pos: q.pos, index: q.index }, card: q.card })), reqs);
+      const round = { squad, rating: ev.rating, chem: ev.teamChem };
+      if (!ev.ok) {
+        round.failed = ev.failed.map(q => q.label || "a requirement");
+        if (!round.failed.length) round.failed = ["the same player twice"];
+        squad.forEach(q => used.delete(q.card.id));
+        rounds.push(round);
+        stop = `Round ${rounds.length} can't meet the requirements with these filters, so the plan stops there.`;
+        break;
+      }
+      rounds.push(round);
+    }
+    return { rounds, stop };
+  }
+  async function repeatNow() {
+    if (state.busy || !current || work) return;
+    const ch = current, f = loadF();
+    state.busy = true; state.result = null; state.check = null; draw();
+    try {
+      let slots = readSlots(ch).filter(s => !s.brick);
+      if (!f.rbIgnorePos && slots.some(s => s.pos == null)) throw new Error("Couldn't read this formation's positions. Tick \u201cIgnore position\u201d.");
+      const { reqs, skipped, playerCount } = parseReqs(ch, slots.length);
+      if (playerCount && playerCount < slots.length) slots = slots.slice(0, playerCount);
+      const cards = applyFilters(await gatherCards(Object.assign({}, f, { storage: f.storage || f.rbStorageFirst }), say), f);
+      const left = repeatsLeft(ch);
+      const cap = Math.max(0, Math.min(f.rbMaxRounds || 20, left.n));
+      const plan = cap ? repeatPlan(cards, slots, reqs, f, cap) : { rounds: [], stop: "EA doesn't allow any more repeats of this SBC right now." };
+      const good = plan.rounds.filter(r => !r.failed);
+      if (!plan.stop && good.length === cap && cap < left.n) plan.stop = `Stopped at ${cap} rounds (your \u201cUp to\u201d limit); you may have cards for more.`;
+      state.rep = lastRep = { chId: ch.id, rounds: plan.rounds, stop: plan.stop, left, next: 0, size: slots.length, unmodelled: skipped.length,
+        fromStorage: good.reduce((t, r) => t + r.squad.filter(q => q.card.storage).length, 0) };
+      state.msg = `${good.length} round${good.length === 1 ? "" : "s"} from ${cards.length} cards.`;
+    } catch (e) { state.rep = null; state.msg = ""; state.result = { ok: false, reason: e.message || String(e) }; }
+    state.busy = false; draw();
+  }
+  function repeatHtml(R, f) {
+    const good = R.rounds.filter(r => !r.failed).length;
+    const rounds = R.rounds.map((rd, k) => {
+      const rows = rd.squad.map(q => `<tr><td>${f.rbIgnorePos ? "" : esc(posName(q.pos))}</td><td>${esc(q.card.name)}${q.card.storage ? ' <span class="tag">storage</span>' : ""}${q.card.tradeable ? "" : ' <span class="tag free">untradeable</span>'}</td><td>${q.card.rating}</td><td><button class="x" data-x="${esc(q.card.id)}" title="Don't use this card">exclude</button></td></tr>`).join("");
+      return `<h3>Round ${k + 1}${rd.failed ? " \u2014 doesn't meet the requirements" : k < R.next ? " \u2014 placed" : ""}</h3>
+        ${rd.failed ? `<div class="note">Fails: ${esc(rd.failed.join("; "))}</div>` : ""}
+        <div class="mut small">Squad rating ${rd.rating}${f.rbIgnorePos ? "" : ` \u00b7 chemistry ${rd.chem}`}</div>
+        <table><tr><th>Slot</th><th>Player</th><th>OVR</th><th></th></tr>${rows}</table>`;
+    }).join("");
+    return `<h3>Repeat plan</h3>
+      <div class="stats"><div class="stat"><span class="mut small">Times you can complete it</span><b>${good}</b></div><div class="stat"><span class="mut small">EA allows</span><b>${esc(R.left.text)}</b></div><div class="stat"><span class="mut small">Cards used</span><b>${good * R.size}</b></div><div class="stat"><span class="mut small">From SBC storage</span><b>${R.fromStorage}</b></div></div>
+      ${R.stop ? `<div class="note">${esc(R.stop)}</div>` : ""}
+      ${R.left.multi ? `<div class="note">This set has more than one challenge; the plan covers only this one.</div>` : ""}
+      ${R.unmodelled ? `<div class="note">Some requirements aren't modelled (yellow); check them yourself.</div>` : ""}
+      <div class="row" style="margin-top:12px"><span class="mut small">Excluding a card plans every round again. Placing fills this squad with one round; it never submits. Submit it yourself, open the challenge again, and place the next round.</span><span class="sp"></span>${R.next < good ? `<button class="btn pri" data-a="placeround" ${state.busy ? "disabled" : ""}>Place round ${R.next + 1} in squad</button>` : ""}</div>
+      ${rounds}`;
+  }
+  async function placeRound() {
+    const R = state.rep;
+    if (!R || !current || state.busy) return;
+    const rd = R.rounds[R.next];
+    if (!rd || rd.failed) return;
+    state.busy = true; say(`Placing round ${R.next + 1}\u2026`);
+    try {
+      state.check = await fillSquad(current, rd.squad.map(q => ({ index: q.index, card: q.card })));
+      const unmet = state.check.filter(c => c.met === false).length;
+      R.next++;
+      state.msg = unmet ? `Placed round ${R.next}. EA reports ${unmet} requirement${unmet === 1 ? "" : "s"} not met; see the list.` : `Placed round ${R.next}. Submit it in the Web App, then open this challenge again${R.next < R.rounds.filter(r => !r.failed).length ? ` and place round ${R.next + 1}` : ""}.`;
+    } catch (e) { state.msg = "Couldn't place the round: " + (e.message || e); }
+    state.busy = false; draw();
+  }
+  window.__gxSbcState = () => state;
   async function placeNow() {
     if (!state.result || !state.result.ok || !current) return;
     if (state.result.kind === "work") {
