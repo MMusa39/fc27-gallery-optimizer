@@ -90,18 +90,17 @@
   let run = null;
   const stop = msg => Object.assign(new Error(msg), { stop: true });
   const log = m => { if (!run) return; run.log.unshift(new Date().toLocaleTimeString() + "  " + m); run.log.length = Math.min(run.log.length, 120); draw(); };
-  const MAX_SEARCHES = 400;
 
   // One market search for a player, Buy Now at or below the price. The minimum Buy Now steps up 0 -> 700 and
   // back on each search (as FUTNEXT's "random min buy" does) so EA doesn't hand back a cached result.
   async function searchFor(p) {
-    if (run.searches >= MAX_SEARCHES) throw stop(`Stopped after ${MAX_SEARCHES} searches to stay well under EA's limits.`);
-    if (run.searches && run.searches >= run.nextPause) {
-      log(`Pausing a few seconds after ${run.searches} searches.`);
-      await sleep(gap(3000, 5000));
-      run.nextPause = run.searches + Math.round(rnd(25, 30));
+    if (Date.now() >= run.pauseAt) {
+      log(`Pausing 15 seconds (every minute).`);
+      await sleep(gap(15000, 15000));
+      run.pauseAt = Date.now() + 60e3;
+      if (run.stopped) return [];
     }
-    await sleep(gap(3000, 4000));
+    await sleep(gap(2000, 2000));
     if (run.stopped) return [];
     run.minBuy = nextStep(run.minBuy) > 700 || nextStep(run.minBuy) >= p.price ? 0 : nextStep(run.minBuy);
     const c = new UTSearchCriteriaDTO(); // eslint-disable-line no-undef
@@ -109,7 +108,7 @@
     if (run.minBuy) c.minBuy = run.minBuy;
     try { svc().Item.clearTransferMarketCache(); } catch (_) {}
     const r = await observe(svc().Item.searchTransferMarket(c, 1));
-    run.searches++;
+    run.searches++; run.last = p.name;
     if (!r || !r.success) {
       const code = errOf(r);
       if (STOP_ON[code]) throw stop(`Stopped: ${STOP_ON[code]}.`);
@@ -118,12 +117,14 @@
       return [];
     }
     run.errors = 0;
-    return itemsOf(r).filter(it => it.definitionId === p.id && (auction(it) || {}).buyNowPrice > 0 && auction(it).buyNowPrice <= p.price);
+    const hits = itemsOf(r).filter(it => it.definitionId === p.id && (auction(it) || {}).buyNowPrice > 0 && auction(it).buyNowPrice <= p.price);
+    run.lastFound = hits.length;
+    draw(); // the search count and the last player searched update after every search
+    return hits;
   }
 
   async function buy(it, price) {
-    await sleep(gap(400, 900));
-    const r = await observe(svc().Item.bid(it, price)); // a bid at the Buy Now price buys it
+    const r = await observe(svc().Item.bid(it, price)); // no wait: buy the moment it shows up // a bid at the Buy Now price buys it
     if (r && r.success) return true;
     const code = errOf(r);
     if (STOP_ON[code]) throw stop(`Stopped: ${STOP_ON[code]}.`);
@@ -172,7 +173,7 @@
     if (run && !run.done) return;
     const s = load();
     const list = s.list.filter(p => p.id && p.price > 0);
-    run = { done: false, stopped: false, log: [], searches: 0, errors: 0, bought: 0, spent: 0, minBuy: 0, nextPause: Math.round(rnd(25, 30)),
+    run = { done: false, stopped: false, log: [], searches: 0, errors: 0, bought: 0, spent: 0, minBuy: 0, pauseAt: Date.now() + 60e3,
       until: Date.now() + rnd(60, 120) * 60e3, status: {}, s };
     draw();
     try {
@@ -187,7 +188,10 @@
         todo.push(p);
       }
       log(`Stocking ${todo.length} player${todo.length === 1 ? "" : "s"}${list.length > todo.length ? ` (${list.length - todo.length} skipped: you already own a tradeable copy)` : ""}. Runs until all are bought, for up to ${Math.round((run.until - Date.now()) / 60e3)} min.`);
+      let pass = 0;
       while (todo.length && !run.stopped) {
+        pass++;
+        const before = run.bought;
         if (Date.now() > run.until) throw stop("Stopped: reached the run-time limit (as in your FUTNEXT safety settings). Start again later for the rest.");
         for (const p of todo.slice()) {
           if (run.stopped) break;
@@ -195,7 +199,7 @@
           const found = await searchFor(p);
           if (run.stopped) break;
           if (!found.length) continue;
-          const it = found.reduce((a, b) => (auction(b).buyNowPrice < auction(a).buyNowPrice ? b : a));
+          const it = found[found.length - 1]; // several at or under the price: go for the last one listed
           const price = auction(it).buyNowPrice;
           if (s.spend > 0 && run.spent + price > s.spend) { log(`${p.name} is ${fmt(price)}, which would pass your spend limit; skipping for now.`); continue; }
           if (!(await buy(it, price))) { log(`Missed ${p.name} at ${fmt(price)} (someone was quicker).`); continue; }
@@ -205,6 +209,7 @@
           todo = todo.filter(x => x !== p);
           draw();
         }
+        if (!run.stopped && todo.length && run.bought === before) log(`Pass ${pass}: nothing at or under the price for the ${todo.length} player${todo.length === 1 ? "" : "s"} left (${run.searches} searches so far).`);
       }
       if (!run.stopped) throw stop(`Done: bought ${run.bought} for ${fmt(run.spent)} coins.`);
       log("Stopped.");
@@ -352,7 +357,7 @@
     if (!root) return;
     const going = run && !run.done, s = load();
     fab.classList.toggle("on", !!going);
-    fab.textContent = going ? `STOCKING \u00b7 ${run.bought}` : "STOCK CLUB";
+    fab.textContent = going ? `STOCKING \u00b7 ${run.bought} bought \u00b7 ${run.searches} searches` : "STOCK CLUB";
     const wrap = root.querySelector(".wrap");
     if (wrap.hidden) return;
     const st = id => {
@@ -364,7 +369,7 @@
     };
     const rows = s.list.map(p => `<tr><td>${esc(p.name)}</td><td>${p.r || ""}</td><td><input type="number" data-price="${p.id}" value="${p.price}" step="50" min="200" ${going ? "disabled" : ""}></td><td>${st(p.id)}</td><td>${going ? "" : `<button class="x" data-del="${p.id}" title="Remove ${esc(p.name)}">\u2715 remove</button>`}</td></tr>`).join("");
     wrap.innerHTML = `<div class="card">
-      <div class="row"><div><h2>Stock club</h2><div class="mut small">Buys one of each player on the list at or below its price (Buy Now), cheapest listing first. Each goes into your club; if you have an untradeable copy, the new card is swapped in and the untradeable goes to SBC storage.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
+      <div class="row"><div><h2>Stock club</h2><div class="mut small">Buys one of each player on the list at or below its price (Buy Now), the moment one shows up; with several, it goes for the last one listed. Each goes into your club; if you have an untradeable copy, the new card is swapped in and the untradeable goes to SBC storage.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       <div class="row" style="margin-top:12px">
         <label style="flex:1">Player <input type="text" class="pl" list="gx-stock-pl" placeholder="type a name" style="flex:1;width:auto" ${going ? "disabled" : ""}><datalist id="gx-stock-pl"></datalist></label>
         <label>Price <input type="number" data-f="price" value="${s.price}" step="50" min="200" ${going ? "disabled" : ""}></label>
@@ -387,8 +392,8 @@
         <label><input type="checkbox" data-f="skipOwned" ${s.skipOwned ? "checked" : ""} ${going ? "disabled" : ""} style="width:auto"> Skip players I already own a tradeable copy of</label>
         <label>Spend limit <input type="number" data-f="spend" value="${s.spend}" step="1000" min="0" ${going ? "disabled" : ""}> (0 = none)</label>
       </div>
-      <div class="note">This buys cards with your coins. Paced like your FUTNEXT safety settings: 3\u20134 s between searches, a short pause every 25\u201330 searches, one buy per search; it stops at the first 401, 429, 458 (captcha), 470 (coins), 494, 512 or 521 from EA, after 400 searches, or after a run of 60\u2013120 min. EA doesn't allow automated trading and watches for it.</div>
-      ${run ? `<div class="row" style="margin-top:10px"><span>Bought <b>${run.bought}</b></span><span>Spent <b>${fmt(run.spent)}</b></span><span>Searches <b>${run.searches}</b></span></div>` : ""}
+      <div class="note">This buys cards with your coins. 2 s between searches with a 15 s pause every minute, one buy per search, bought with no delay; it stops at the first 401, 429, 458 (captcha), 470 (coins), 494, 512 or 521 from EA, or after a run of 60\u2013120 min. EA doesn't allow automated trading and watches for it.</div>
+      ${run ? `<div class="row" style="margin-top:10px"><span>Bought <b>${run.bought}</b></span><span>Spent <b>${fmt(run.spent)}</b></span><span>Searches <b>${run.searches}</b></span>${going && run.last ? `<span class="mut">Last searched: ${esc(run.last)}${run.lastFound ? ` (${run.lastFound} found)` : ""}</span>` : ""}</div>` : ""}
       <div class="row" style="margin-top:12px"><span class="sp"></span>${going ? `<button class="btn stop" data-a="stop">Stop</button>` : `<button class="btn pri" data-a="start" ${s.list.length ? "" : "disabled"}>Start</button>`}</div>
       ${run && run.log.length ? `<pre>${esc(run.log.join("\n"))}</pre>` : ""}
     </div>`;

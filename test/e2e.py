@@ -1108,7 +1108,7 @@ with sync_playwright() as p:
               window.__sk = { searches: [], buys: [], moves: [] };
               // 801 has no club copy; 802 has an untradeable one; 803 has a tradeable one (skipped); 804 shows up only on its 2nd search
               const club = [card(1, 802, 0, false), card(2, 803, 0, true)];
-              const market = [card(11, 801, 7600, true), card(12, 801, 7400, true), card(13, 801, 7300, true), card(14, 802, 7500, true)];
+              const market = [card(11, 801, 7600, true), card(13, 801, 7300, true), card(12, 801, 7400, true), card(14, 802, 7500, true)];
               window.__gxApi.pageAll = async (fn, label) => (label === 'club' ? club : []);
               S.Item.clearTransferMarketCache = () => {};
               S.Item.searchTransferMarket = c => {
@@ -1132,9 +1132,10 @@ with sync_playwright() as p:
                 xp.wait_for_timeout(100)
             sk, slog = xp.evaluate("window.__sk"), xp.evaluate("window.__gxStock.state().log")
             assert sk["searches"] == [801, 802, 804, 804], (sk["searches"], slog)        # round robin; 803 skipped; 804 retried next pass
-            assert sk["buys"] == [[13, 7300], [14, 7500], [15, 7000]], sk["buys"]          # cheapest at/under price, never 7600
-            assert sk["moves"] == [[[13], 7, False], [[14], 7, True], [[1], 10, False], [[15], 7, False]], sk["moves"]  # club; swap + old to storage; club
-            assert slog[0].endswith("Done: bought 3 for 21,800 coins."), slog
+            assert sk["buys"] == [[12, 7400], [14, 7500], [15, 7000]], sk["buys"]          # the last listed at/under the price, never 7600
+            assert sk["moves"] == [[[12], 7, False], [[14], 7, True], [[1], 10, False], [[15], 7, False]], sk["moves"]  # club; swap + old to storage; club
+            assert slog[0].endswith("Done: bought 3 for 21,900 coins."), slog
+            assert xp.evaluate("window.__gxStock.state().searches") == 4 and "Searches 4" in sh.locator(".card").inner_text().replace("\n", " ")
             # FUTNEXT filters import
             imp = xp.evaluate("""window.__gxStock.importFutnext({ filters: { x: { playerData: { id: 224232, commonName: 'Barella', rating: 87 }, criteria: { maxBuy: 7500 } } } })""")
             assert imp == [{"id": 224232, "name": "Barella", "r": 87, "price": 7500}], imp
@@ -1164,7 +1165,7 @@ with sync_playwright() as p:
             assert xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.id)") == [902]
             assert "Removed 1 you already own tradeable" in sh.locator(".card").inner_text()
             sh.locator("button[data-a=close]").click()
-            print("ok  club stocking: searches the list round-robin (a player with no listing waits for the next pass), skips players you own tradeable, buys the cheapest at or under the price, sends new players to the club, swaps an untradeable club copy and moves it to SBC storage; imports FUTNEXT filters; Add rating adds a rating's regular golds, a player can be removed, and adding the rating again brings them back; Remove ones I own drops players with a tradeable club copy")
+            print("ok  club stocking: searches the list round-robin (a player with no listing waits for the next pass), skips players you own tradeable, buys the last listed card at or under the price, sends new players to the club, swaps an untradeable club copy and moves it to SBC storage; imports FUTNEXT filters; Add rating adds a rating's regular golds, a player can be removed, and adding the rating again brings them back; Remove ones I own drops players with a tradeable club copy")
             print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch; a Hero in a Regular search is dropped after one look; by player name, it suggests the name and bids only on that player")
         ext.close()
 

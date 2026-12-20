@@ -134,14 +134,14 @@ EA doesn't allow automated trading and watches for it. It paces itself (2-4 s be
 
 ## Stock club
 
-The **STOCK CLUB** button appears on the Transfers screens. Add players by name (or **Import FUTNEXT filters…** to load a FUTNEXT filters file, with each filter's max Buy Now as the price) and set a max price for each. **Start** buys one of each at or below its price, always taking the cheapest listing.
+The **STOCK CLUB** button appears on the Transfers screens. Add players by name (or **Import FUTNEXT filters…** to load a FUTNEXT filters file, with each filter's max Buy Now as the price) and set a max price for each. **Start** buys one of each at or below its price, the moment one shows up; when several are listed, it goes for the last one.
 
 - **Add rating** adds every regular gold card of one rating (e.g. all 28 non-special 87s) at one price. Icons are left out, and Heroes too when this browser has Gallery Sync.
 - Any player can be removed from the list with its ✕ button; adding the rating again puts them back. **Remove ones I own (tradeable)** checks your club and takes off every player you already have a tradeable copy of.
 - It searches the list in turns: one search per player, then on to the next. A player with nothing listed gets searched again on the next pass, so the whole list moves at once.
 - Players you already own a tradeable copy of are skipped (you can turn this off).
 - No copy in your club: the new card goes to your club. An untradeable copy in your club: the new card is swapped in and the untradeable copy goes to SBC storage. A tradeable copy already there: the new card goes to your transfer list.
-- Safety, taken from FUTNEXT's safe settings: 3–4 s between searches, a few seconds' pause every 25–30 searches, one buy per search, a stop on the first 401/429/458 (captcha)/470 (coins)/494/512/521, and a stop after 400 searches or a 60–120 min run. There is also an optional spend limit.
+- Pacing: 2 s between searches, a 15 s pause every minute, one buy per search (with no delay before buying), a stop on the first 401/429/458 (captcha)/470 (coins)/494/512/521, and a stop after a 60–120 min run (no search cap). The search count updates after every search, and each pass with no buys is logged. There is also an optional spend limit.
 - It only ever buys with Buy Now at or under your price, and never lists or sells anything.
 
 ## Where the Gallery history comes from
