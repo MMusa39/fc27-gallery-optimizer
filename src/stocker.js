@@ -151,10 +151,29 @@
       if (!(r && r.success)) throw stop(`Bought ${p.name}, but couldn't move them (status ${errOf(r)}); they're in unassigned. Stopped.`);
       return "you already had a tradeable copy, so it went to your transfer list";
     }
-    const r = await observe(svc().Item.move([it], P.CLUB, true)); // swap with the club's copy
-    if (!(r && r.success)) throw stop(`Bought ${p.name}, but the swap with your club copy failed (status ${errOf(r)}); the new card is in unassigned. Stopped.`);
+    const res = await replaceUntradeable(it, untradeable);
+    if (!res.ok) throw stop(`Bought ${p.name}, but ${res.msg}; the new card is in unassigned. Stopped.`);
     run.club.set(p.id, [it, ...copies.filter(c => c !== untradeable)]);
-    return oldToStorage(untradeable, p.id);
+    return res.msg;
+  }
+  // Puts a tradeable card in the club in place of its untradeable copy, which goes to SBC storage. EA won't
+  // swap a card in from the transfer list when the club copy is untradeable (it would have to go to the
+  // transfer list), so: club copy to storage first, then the new card into the free club slot. If EA won't
+  // take the club copy to storage, fall back to its own swap (works from unassigned) and store it afterwards.
+  async function replaceUntradeable(it, old) {
+    const P = PILE();
+    if (full(P.STORAGE)) return { ok: false, msg: "SBC storage is full" };
+    const m = await observe(svc().Item.move([old], P.STORAGE));
+    if (m && m.success) {
+      await sleep(gap(800, 1500));
+      const c = await observe(svc().Item.move([it], P.CLUB));
+      if (c && c.success) return { ok: true, msg: "into your club, and the untradeable copy went to SBC storage" };
+      return { ok: false, code: errOf(c), msg: `the untradeable copy went to SBC storage but the new card couldn't go into your club (status ${errOf(c)})` };
+    }
+    await sleep(gap(800, 1500));
+    const w = await observe(svc().Item.move([it], P.CLUB, true));
+    if (!(w && w.success)) return { ok: false, code: errOf(w) || errOf(m), msg: `EA refused both moving the untradeable copy to storage (status ${errOf(m)}) and the swap (status ${errOf(w)})` };
+    return { ok: true, msg: await oldToStorage(old, it.definitionId) };
   }
   // After a swap the old untradeable copy lands in unassigned: send it to SBC storage.
   async function oldToStorage(untradeable, defId) {
@@ -203,18 +222,17 @@
   async function doSwaps() {
     if (!sw || sw.phase !== "found" || !sw.list.length) return;
     sw.phase = "running"; sw.done = 0; draw();
-    const P = PILE();
     for (const x of sw.list) {
       if (sw.stop) { swLog("Stopped."); break; }
       await sleep(gap(800, 1500));
-      const r = await observe(svc().Item.move([x.it], P.CLUB, true));
-      if (!(r && r.success)) { const code = errOf(r); swLog(`${x.name}: the swap failed (status ${code}).`); if (STOP_ON[code]) { swLog(`Stopped: ${STOP_ON[code]}.`); break; } continue; }
-      const where = await oldToStorage(x.old, x.it.definitionId);
+      const res = await replaceUntradeable(x.it, x.old);
+      if (!res.ok) { swLog(`${x.name}: ${res.msg}.`); if (STOP_ON[res.code]) { swLog(`Stopped: ${STOP_ON[res.code]}.`); break; } if (/storage is full/.test(res.msg)) break; continue; }
       sw.done++; x.ok = true;
-      swLog(`${x.name} (${x.r}): ${where}.`);
+      swLog(`${x.name} (${x.r}): ${res.msg}.`);
     }
     sw.phase = "done";
     swLog(`Done: swapped ${sw.done} of ${sw.list.length}.`);
+    try { refreshFabs(); } catch (_) {}
   }
 
   async function start() {
@@ -269,30 +287,41 @@
   }
 
   // ---------- screens ----------
-  const live = new Set();
-  function hook(name) {
+  // The STOCK CLUB button on the Transfers hub, market search and watch list; SWAP UNTRADEABLES on the transfer list.
+  const live = { stock: new Set(), swap: new Set() };
+  function refreshFabs() {
+    ensure();
+    const stockBusy = run && !run.done, swapBusy = sw && sw.phase === "running";
+    fab.hidden = !(live.stock.size || stockBusy);
+    swFab.hidden = !(live.swap.size || swapBusy);
+    if (!live.stock.size && !live.swap.size && !stockBusy && !swapBusy) closePanel();
+  }
+  function hook(name, kind) {
     const C = window[name];
     if (!C || !C.prototype || !C.prototype.viewDidAppear) return false;
-    if (C.prototype.__gxStock) return true;
+    const flag = "__gxStock_" + kind;
+    if (C.prototype[flag]) return true;
     const appear = C.prototype.viewDidAppear, leave = C.prototype.viewWillDisappear;
-    C.prototype.viewDidAppear = function () { const r = appear.apply(this, arguments); try { live.add(this); showFab(true); } catch (_) {} return r; };
+    C.prototype.viewDidAppear = function () { const r = appear.apply(this, arguments); try { live[kind].add(this); refreshFabs(); } catch (_) {} return r; };
     C.prototype.viewWillDisappear = function () {
-      try { live.delete(this); if (!live.size && !(run && !run.done)) { showFab(false); closePanel(); } } catch (_) {}
+      try { live[kind].delete(this); refreshFabs(); } catch (_) {}
       return leave ? leave.apply(this, arguments) : undefined;
     };
-    C.prototype.__gxStock = true;
+    C.prototype[flag] = true;
     return true;
   }
-  const SCREENS = ["UTTransfersHubViewController", "UTMarketSearchFiltersViewController", "UTWatchListViewController"];
+  const SCREENS = [["UTTransfersHubViewController", "stock"], ["UTMarketSearchFiltersViewController", "stock"], ["UTWatchListViewController", "stock"],
+    ["UTTransferListViewController", "swap"], ["UTTransferListSplitViewController", "swap"]];
   let tries = 0;
-  const timer = setInterval(() => { if (SCREENS.map(hook).every(Boolean) || ++tries > 300) clearInterval(timer); }, 1000);
+  const timer = setInterval(() => { if (SCREENS.map(([n, k]) => hook(n, k)).every(Boolean) || ++tries > 300) clearInterval(timer); }, 1000);
 
   // ---------- panel ----------
-  let host = null, root = null, fab = null;
+  let host = null, root = null, fab = null, swFab = null, view = "stock";
   const CSS = `
     :host{all:initial} [hidden]{display:none!important}
-    .fab{position:fixed;right:18px;bottom:124px;z-index:2147483000;background:#7c5cff;color:#fff;border:0;border-radius:24px;padding:11px 18px;font:800 13px/1 system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer}
+    .fab,.swfab{position:fixed;right:18px;bottom:124px;z-index:2147483000;background:#7c5cff;color:#fff;border:0;border-radius:24px;padding:11px 18px;font:800 13px/1 system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer}
     .fab.on{background:#22e3c3;color:#04201b}
+    .swfab{background:#1d6ff2;bottom:72px}
     .wrap{position:fixed;inset:0;z-index:2147483001;background:rgba(3,8,16,.72);display:flex;align-items:flex-start;justify-content:center;overflow:auto;font:14px/1.4 system-ui,sans-serif;color:#e8f0fb}
     .card{background:#0c1626;border:1px solid #23344f;border-radius:16px;margin:28px 12px;width:min(760px,100%);padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
     h2{margin:0 0 4px;font-size:20px}.mut{color:#8ea3bd}.small{font-size:12px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}
@@ -312,9 +341,11 @@
     host.id = "gx-stock-host";
     document.documentElement.appendChild(host);
     root = host.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${CSS}</style><button class="fab" hidden>STOCK CLUB</button><div class="wrap" hidden></div>`;
+    root.innerHTML = `<style>${CSS}</style><button class="fab" hidden>STOCK CLUB</button><button class="swfab" hidden>SWAP UNTRADEABLES</button><div class="wrap" hidden></div>`;
     fab = root.querySelector(".fab");
-    fab.addEventListener("click", () => { root.querySelector(".wrap").hidden = false; draw(); });
+    swFab = root.querySelector(".swfab");
+    fab.addEventListener("click", () => { view = "stock"; root.querySelector(".wrap").hidden = false; draw(); });
+    swFab.addEventListener("click", () => { view = "swap"; root.querySelector(".wrap").hidden = false; draw(); if (!sw || sw.phase === "done" || (sw.phase === "found" && !sw.list.length)) findSwaps(); });
     const wrap = root.querySelector(".wrap");
     wrap.addEventListener("click", e => {
       const t = e.target.closest("[data-a],[data-del]");
@@ -402,15 +433,27 @@
     } catch (e) { flash("Couldn't read your club: " + (e.message || e)); }
     checking = false;
   }
-  function showFab(on) { ensure(); fab.hidden = !on; }
   function closePanel() { if (root) root.querySelector(".wrap").hidden = true; }
+  function swapHtml(going) {
+    return `<div class="card">
+        <div class="row" style="justify-content:flex-end"><button class="btn" data-a="close">Close</button></div>
+        <div class="row"><div><h2>Swap untradeables</h2><div class="mut small">Tradeable players on your transfer list (not listed, not sold) whose club copy is untradeable go into your club; the untradeable copy goes to SBC storage.</div></div><span class="sp"></span>
+          ${sw && sw.phase === "running" ? `<button class="btn stop" data-a="stopswaps">Stop</button>` : `<button class="btn" data-a="findswaps" ${going || (sw && sw.phase === "finding") ? "disabled" : ""}>${sw && sw.phase === "finding" ? "Looking\u2026" : "Find swaps"}</button>`}
+          ${sw && sw.phase === "found" && sw.list.length ? `<button class="btn pri" data-a="doswaps" ${going ? "disabled" : ""}>Swap ${sw.list.length}</button>` : ""}</div>
+        ${sw && sw.phase !== "finding" && sw.list.length ? `<table><tr><th>Player</th><th>OVR</th><th></th></tr>${sw.list.map(x => `<tr><td>${esc(x.name)}</td><td>${x.r || ""}</td><td>${x.ok ? '<span class="tag ok">swapped</span>' : ""}</td></tr>`).join("")}</table>` : ""}
+        ${sw && sw.phase === "found" && !sw.list.length ? '<div class="mut small" style="margin-top:8px">Nothing to swap: no unlisted player on your transfer list has an untradeable copy in your club.</div>' : ""}
+        ${sw && sw.log.length ? `<pre>${esc(sw.log.join("\n"))}</pre>` : ""}
+    </div>`;
+  }
   function draw() {
     if (!root) return;
     const going = run && !run.done, s = load();
     fab.classList.toggle("on", !!going);
     fab.textContent = going ? `STOCKING \u00b7 ${run.bought} bought \u00b7 ${run.searches} searches` : "STOCK CLUB";
+    if (swFab) swFab.textContent = sw && sw.phase === "running" ? `SWAPPING \u00b7 ${sw.done || 0} of ${sw.list.length}` : "SWAP UNTRADEABLES";
     const wrap = root.querySelector(".wrap");
     if (wrap.hidden) return;
+    if (view === "swap") { wrap.innerHTML = swapHtml(going); return; }
     const st = id => {
       const v = run && run.status[id];
       if (!v) return "";
@@ -420,7 +463,7 @@
     };
     const rows = s.list.map(p => `<tr><td>${esc(p.name)}</td><td>${p.r || ""}</td><td><input type="number" data-price="${p.id}" value="${p.price}" step="50" min="200" ${going ? "disabled" : ""}></td><td>${st(p.id)}</td><td>${going ? "" : `<button class="x" data-del="${p.id}" title="Remove ${esc(p.name)}">\u2715 remove</button>`}</td></tr>`).join("");
     wrap.innerHTML = `<div class="card">
-      <div class="row"><div><h2>Stock club</h2><div class="mut small">Buys one of each player on the list at or below its price (Buy Now), the moment one shows up; with several, it goes for the last one listed. Each goes into your club; if you have an untradeable copy, the new card is swapped in and the untradeable goes to SBC storage.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
+      <div class="row"><div><h2>Stock club</h2><div class="mut small">Buys one of each player on the list at or below its price (Buy Now), the moment one shows up; with several, it goes for the last one listed. Each goes into your club; if you have an untradeable copy, that copy goes to SBC storage and the new card takes its place.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       <div class="row" style="margin-top:12px">
         <label style="flex:1">Player <input type="text" class="pl" list="gx-stock-pl" placeholder="type a name" style="flex:1;width:auto" ${going ? "disabled" : ""}><datalist id="gx-stock-pl"></datalist></label>
         <label>Price <input type="number" data-f="price" value="${s.price}" step="50" min="200" ${going ? "disabled" : ""}></label>
@@ -442,14 +485,6 @@
       <div class="row" style="margin-top:12px">
         <label><input type="checkbox" data-f="skipOwned" ${s.skipOwned ? "checked" : ""} ${going ? "disabled" : ""} style="width:auto"> Skip players I already own a tradeable copy of</label>
         <label>Spend limit <input type="number" data-f="spend" value="${s.spend}" step="1000" min="0" ${going ? "disabled" : ""}> (0 = none)</label>
-      </div>
-      <div style="margin-top:14px;border-top:1px solid #1c2b42;padding-top:12px">
-        <div class="row"><div><b>Swap from transfer list</b><div class="mut small">Tradeable players on your transfer list (not listed, not sold) whose club copy is untradeable go into your club; the untradeable copy goes to SBC storage.</div></div><span class="sp"></span>
-          ${sw && sw.phase === "running" ? `<button class="btn stop" data-a="stopswaps">Stop</button>` : `<button class="btn" data-a="findswaps" ${going || (sw && sw.phase === "finding") ? "disabled" : ""}>${sw && sw.phase === "finding" ? "Looking\u2026" : "Find swaps"}</button>`}
-          ${sw && sw.phase === "found" && sw.list.length ? `<button class="btn pri" data-a="doswaps" ${going ? "disabled" : ""}>Swap ${sw.list.length}</button>` : ""}</div>
-        ${sw && sw.phase !== "finding" && sw.list.length ? `<table><tr><th>Player</th><th>OVR</th><th></th></tr>${sw.list.map(x => `<tr><td>${esc(x.name)}</td><td>${x.r || ""}</td><td>${x.ok ? '<span class="tag ok">swapped</span>' : ""}</td></tr>`).join("")}</table>` : ""}
-        ${sw && sw.phase === "found" && !sw.list.length ? '<div class="mut small" style="margin-top:8px">Nothing to swap: no unlisted player on your transfer list has an untradeable copy in your club.</div>' : ""}
-        ${sw && sw.log.length ? `<pre>${esc(sw.log.join("\n"))}</pre>` : ""}
       </div>
       <div class="note">This buys cards with your coins. 2 s between searches with a 15 s pause every minute, one buy per search, bought with no delay; it stops at the first 401, 429, 458 (captcha), 470 (coins), 494, 512 or 521 from EA, or after a run of 60\u2013120 min. EA doesn't allow automated trading and watches for it.</div>
       ${run ? `<div class="row" style="margin-top:10px"><span>Bought <b>${run.bought}</b></span><span>Spent <b>${fmt(run.spent)}</b></span><span>Searches <b>${run.searches}</b></span>${going && run.last ? `<span class="mut">Last searched: ${esc(run.last)}${run.lastFound ? ` (${run.lastFound} found)` : ""}</span>` : ""}</div>` : ""}

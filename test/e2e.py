@@ -1178,7 +1178,7 @@ with sync_playwright() as p:
             sk, slog = xp.evaluate("window.__sk"), xp.evaluate("window.__gxStock.state().log")
             assert sk["searches"] == [801, 802, 804, 804], (sk["searches"], slog)        # round robin; 803 skipped; 804 retried next pass
             assert sk["buys"] == [[12, 7400], [14, 7500], [15, 7000]], sk["buys"]          # the last listed at/under the price, never 7600
-            assert sk["moves"] == [[[12], 7, False], [[14], 7, True], [[1], 10, False], [[15], 7, False]], sk["moves"]  # club; swap + old to storage; club
+            assert sk["moves"] == [[[12], 7, False], [[1], 10, False], [[14], 7, False], [[15], 7, False]], sk["moves"]  # club; untradeable copy to storage, then the new card into the club; club
             assert slog[0].endswith("Done: bought 3 for 21,900 coins."), slog
             assert xp.evaluate("window.__gxStock.state().searches") == 4 and "Searches 4" in sh.locator(".card").inner_text().replace("\n", " ")
             # FUTNEXT filters import
@@ -1221,14 +1221,23 @@ with sync_playwright() as p:
               S.Item.move = (items, pile, swap) => { window.__sw.moves.push([items.map(i => i.id), pile, !!swap]); return obs({ success: true, status: 200 }); };
               S.Item.requestUnassignedItems = () => obs({ success: true, status: 200, response: { items: [club[0]] } });
             }""")
-            sh.locator("button[data-a=close]").click(); sh.locator(".fab").click()
-            sh.locator("button[data-a=findswaps]").click()
+            sh.locator("button[data-a=close]").click()
+            # open the transfer list: its own SWAP UNTRADEABLES button appears and looks straight away
+            xp.evaluate("() => { window.UTTransferListViewController = function () {}; UTTransferListViewController.prototype.viewDidAppear = function () {}; UTTransferListViewController.prototype.viewWillDisappear = function () {}; }")
+            xp.wait_for_timeout(1500)
+            xp.evaluate("() => { window.__tlv = new UTTransferListViewController(); window.__tlv.viewDidAppear(); }")
+            sh.locator(".swfab").wait_for(state="visible", timeout=5000)
+            sh.locator(".swfab").click()
             sh.locator("button[data-a=doswaps]", has_text="Swap 1").wait_for(timeout=10000)
             sh.locator("button[data-a=doswaps]").click()
             sh.locator("text=Done: swapped 1 of 1").wait_for(timeout=10000)
-            assert xp.evaluate("window.__sw.moves") == [[[71], 7, True], [[61], 10, False]], xp.evaluate("window.__sw.moves")
-            print("ok  swap from transfer list: only an unlisted, unsold tradeable with an untradeable club copy is swapped in; the untradeable goes to SBC storage (listed, sold, tradeable-copy and no-copy cards left alone)")
-            sh.locator("button[data-a=findswaps]").wait_for()
+            assert xp.evaluate("window.__sw.moves") == [[[61], 10, False], [[71], 7, False]], xp.evaluate("window.__sw.moves")  # untradeable to storage first, then the tradeable into the club
+            sh.locator("button[data-a=close]").click()
+            xp.evaluate("window.__tlv.viewWillDisappear()")
+            sh.locator(".swfab").wait_for(state="hidden", timeout=5000)
+            sh.locator(".fab").click()
+            print("ok  swap from transfer list: only an unlisted, unsold tradeable with an untradeable club copy is swapped in; the untradeable goes to SBC storage (listed, sold, tradeable-copy and no-copy cards left alone); its button shows on the transfer list only")
+            sh.locator("button[data-a=start]").wait_for()
             sh.locator("button[data-a=close]").click()
             print("ok  club stocking: searches the list round-robin (a player with no listing waits for the next pass), skips players you own tradeable, buys the last listed card at or under the price, sends new players to the club, swaps an untradeable club copy and moves it to SBC storage; imports FUTNEXT filters; Add rating adds a rating's regular golds, a player can be removed, and adding the rating again brings them back; Remove ones I own drops players with a tradeable club copy")
             print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch; a Hero in a Regular search is dropped after one look; by player name, it suggests the name and bids only on that player")
