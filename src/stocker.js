@@ -190,9 +190,20 @@
         if (!name) { try { name = it.getStaticData().name; } catch (_) { name = "Player " + it.definitionId; } }
         sw.list.push({ it, old, name, r: it.rating });
       }
+      sw.room = storageRoom();
       sw.phase = "found";
     } catch (e) { sw.phase = "done"; swLog("Couldn't look: " + (e.message || e)); }
     draw();
+  }
+  // Free SBC storage slots, if EA's app knows them (every swap sends one untradeable copy there).
+  function storageRoom() {
+    try {
+      const P = PILE(), size = repositories.Item.getPileSize(P.STORAGE); // eslint-disable-line no-undef
+      if (repositories.Item.isPileFull(P.STORAGE)) return { used: size, size, free: 0 }; // eslint-disable-line no-undef
+      const st = repositories.Item.storage; // eslint-disable-line no-undef
+      const used = st && typeof st.length === "number" ? st.length : null;
+      return used == null ? null : { used, size, free: Math.max(0, size - used) };
+    } catch (_) { return null; }
   }
   async function doSwaps() {
     if (!sw || sw.phase !== "found" || !sw.list.length) return;
@@ -201,7 +212,12 @@
       if (sw.stop) { swLog("Stopped."); break; }
       await sleep(gap(800, 1500));
       const res = await replaceUntradeable(x.it, x.old);
-      if (!res.ok) { swLog(`${x.name}: ${res.msg}.`); if (STOP_ON[res.code]) { swLog(`Stopped: ${STOP_ON[res.code]}.`); break; } if (/storage is full/.test(res.msg)) break; continue; }
+      if (!res.ok) {
+        swLog(`${x.name}: ${res.msg}.`);
+        if (STOP_ON[res.code]) { swLog(`Stopped: ${STOP_ON[res.code]}.`); break; }
+        if (/storage is full/.test(res.msg)) { swLog("Stopped: SBC storage is full. Use some storage cards in SBCs, then swap the rest."); break; }
+        continue;
+      }
       sw.done++; x.ok = true;
       swLog(`${x.name} (${x.r}): ${res.msg}.`);
     }
@@ -413,6 +429,9 @@
           ${sw && sw.phase === "running" ? `<button class="btn stop" data-a="stopswaps">Stop</button>` : `<button class="btn" data-a="findswaps" ${going || (sw && sw.phase === "finding") ? "disabled" : ""}>${sw && sw.phase === "finding" ? "Looking\u2026" : "Find swaps"}</button>`}
           ${sw && sw.phase === "found" && sw.list.length ? `<button class="btn pri" data-a="doswaps" ${going ? "disabled" : ""}>Swap ${sw.list.length}</button>` : ""}</div>
         ${sw && sw.phase !== "finding" && sw.list.length ? `<table><tr><th>Player</th><th>OVR</th><th></th></tr>${sw.list.map(x => `<tr><td>${esc(x.name)}</td><td>${x.r || ""}</td><td>${x.ok ? '<span class="tag ok">swapped</span>' : ""}</td></tr>`).join("")}</table>` : ""}
+        ${sw && sw.phase === "found" && sw.list.length && sw.room ? (sw.room.free === 0
+          ? `<div class="note">Your SBC storage is full (${sw.room.used} of ${sw.room.size}). Each swap sends the untradeable copy there, so EA won't swap until you use some storage cards in SBCs.</div>`
+          : `<div class="mut small" style="margin-top:8px">SBC storage: ${sw.room.used} of ${sw.room.size} used, room for ${sw.room.free} swap${sw.room.free === 1 ? "" : "s"}.${sw.room.free < sw.list.length ? ` It stops when storage is full.` : ""}</div>`) : ""}
         ${sw && sw.phase === "found" && !sw.list.length ? '<div class="mut small" style="margin-top:8px">Nothing to swap: no unlisted player on your transfer list has an untradeable copy in your club.</div>' : ""}
         ${sw && sw.log.length ? `<pre>${esc(sw.log.join("\n"))}</pre>` : ""}
     </div>`;
