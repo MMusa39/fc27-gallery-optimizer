@@ -3,7 +3,7 @@
 const fs = require("fs"), path = require("path");
 const root = path.join(__dirname, "..");
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
-const files = ["src/hook.js", "src/repo.js", "src/tags.js", "src/catalog.js", "src/solver.js", "src/history.js", "src/viewer.js", "src/app.js", "src/sbc-model.js", "src/sbc.js", "src/bidder.js", "src/stocker.js"];
+const files = ["src/hook.js", "src/wrap.js", "src/repo.js", "src/tags.js", "src/catalog.js", "src/solver.js", "src/history.js", "src/viewer.js", "src/app.js", "src/sbc-model.js", "src/sbc.js", "src/bidder.js", "src/stocker.js"];
 // GLPK (vendor/glpk, GPL-3) for the SBC solver, turned from a module into a plain script so it can go
 // in the bundle. src/sbc.js fetches its glpk.wasm from GitHub the first time it's needed.
 const GLPK_URL = "https://raw.githubusercontent.com/MMusa39/fc27-gallery-optimizer/main/vendor/glpk/glpk.js";

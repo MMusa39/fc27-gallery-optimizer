@@ -1223,9 +1223,26 @@ with sync_playwright() as p:
             }""")
             sh.locator("button[data-a=close]").click()
             # open the transfer list: its own SWAP UNTRADEABLES button appears and looks straight away
-            xp.evaluate("() => { window.UTTransferListViewController = function () {}; UTTransferListViewController.prototype.viewDidAppear = function () {}; UTTransferListViewController.prototype.viewWillDisappear = function () {}; }")
+            # Stand-ins built like EA's: this.superclass() finds the parent method from the calling function
+            xp.evaluate("""() => {
+              function Base() {}
+              Object.defineProperty(Base.prototype, "superclass", { get: function get() {
+                var caller = get.caller, name = caller.name, found = this[name] === caller, p = this;
+                while (p) { p = Object.getPrototypeOf(p); if (!p || !p[name]) break; if (p[name] === caller) found = true; else if (found) return p[name]; }
+                return null; } });
+              Base.prototype.viewDidAppear = function viewDidAppear() { window.__base = (window.__base || 0) + 1; };
+              Base.prototype.viewWillDisappear = function viewWillDisappear() { window.__baseLeft = (window.__baseLeft || 0) + 1; };
+              function TL() {} TL.prototype = Object.create(Base.prototype); TL.prototype.constructor = TL;
+              TL.prototype.viewDidAppear = function viewDidAppear() { this.superclass(); window.__tl = 1; };
+              TL.prototype.viewWillDisappear = function viewWillDisappear() { this.superclass(); };
+              function SV() {} SV.prototype = Object.create(Base.prototype); SV.prototype.constructor = SV;
+              SV.prototype.viewDidAppear = function viewDidAppear() { this.superclass(); window.__sv = 1; };
+              window.UTTransferListViewController = TL; window.UTTransferListSplitViewController = SV;
+            }""")
             xp.wait_for_timeout(1500)
-            xp.evaluate("() => { window.__tlv = new UTTransferListViewController(); window.__tlv.viewDidAppear(); }")
+            assert xp.evaluate("UTTransferListViewController.prototype.hasOwnProperty('__gxStock_swap') && UTTransferListSplitViewController.prototype.hasOwnProperty('__gxStock_swap')")
+            xp.evaluate("() => { window.__svv = new UTTransferListSplitViewController(); window.__svv.viewDidAppear(); window.__tlv = new UTTransferListViewController(); window.__tlv.viewDidAppear(); }")
+            assert xp.evaluate("[window.__base, window.__tl, window.__sv]") == [2, 1, 1]   # EA's own code ran, superclass() included
             sh.locator(".swfab").wait_for(state="visible", timeout=5000)
             sh.locator(".swfab").click()
             sh.locator("button[data-a=doswaps]", has_text="Swap 1").wait_for(timeout=10000)
@@ -1233,10 +1250,11 @@ with sync_playwright() as p:
             sh.locator("text=Done: swapped 1 of 1").wait_for(timeout=10000)
             assert xp.evaluate("window.__sw.moves") == [[[61], 10, False], [[71], 7, False]], xp.evaluate("window.__sw.moves")  # untradeable to storage first, then the tradeable into the club
             sh.locator("button[data-a=close]").click()
-            xp.evaluate("window.__tlv.viewWillDisappear()")
+            xp.evaluate("() => { window.__tlv.viewWillDisappear(); window.__svv.viewWillDisappear(); }")
+            assert xp.evaluate("window.__baseLeft") == 2
             sh.locator(".swfab").wait_for(state="hidden", timeout=5000)
             sh.locator(".fab").click()
-            print("ok  swap from transfer list: only an unlisted, unsold tradeable with an untradeable club copy is swapped in; the untradeable goes to SBC storage (listed, sold, tradeable-copy and no-copy cards left alone); its button shows on the transfer list only")
+            print("ok  swap from transfer list: only an unlisted, unsold tradeable with an untradeable club copy is swapped in; the untradeable goes to SBC storage (listed, sold, tradeable-copy and no-copy cards left alone); its button shows on the transfer list only, and hooking that screen keeps EA's superclass() calls working")
             sh.locator("button[data-a=start]").wait_for()
             sh.locator("button[data-a=close]").click()
             print("ok  club stocking: searches the list round-robin (a player with no listing waits for the next pass), skips players you own tradeable, buys the last listed card at or under the price, sends new players to the club, swaps an untradeable club copy and moves it to SBC storage; imports FUTNEXT filters; Add rating adds a rating's regular golds, a player can be removed, and adding the rating again brings them back; Remove ones I own drops players with a tradeable club copy")

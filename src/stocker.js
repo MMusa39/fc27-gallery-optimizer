@@ -301,17 +301,14 @@
     if (!C || !C.prototype || !C.prototype.viewDidAppear) return false;
     const flag = "__gxStock_" + kind;
     if (C.prototype[flag]) return true;
-    const appear = C.prototype.viewDidAppear, leave = C.prototype.viewWillDisappear;
-    C.prototype.viewDidAppear = function () { const r = appear.apply(this, arguments); try { live[kind].add(this); refreshFabs(); } catch (_) {} return r; };
-    C.prototype.viewWillDisappear = function () {
-      try { live[kind].delete(this); refreshFabs(); } catch (_) {}
-      return leave ? leave.apply(this, arguments) : undefined;
-    };
+    if (!window.__gxWrap || !C.prototype.viewWillDisappear) return false;
+    window.__gxWrap(C, "viewDidAppear", appear => function () { const r = appear.apply(this, arguments); try { live[kind].add(this); refreshFabs(); } catch (_) {} return r; });
+    window.__gxWrap(C, "viewWillDisappear", leave => function () { try { live[kind].delete(this); refreshFabs(); } catch (_) {} return leave.apply(this, arguments); });
     C.prototype[flag] = true;
     return true;
   }
   const SCREENS = [["UTTransfersHubViewController", "stock"], ["UTMarketSearchFiltersViewController", "stock"], ["UTWatchListViewController", "stock"],
-];
+    ["UTTransferListViewController", "swap"], ["UTTransferListSplitViewController", "swap"]];
   let tries = 0;
   const timer = setInterval(() => { if (SCREENS.map(([n, k]) => hook(n, k)).every(Boolean) || ++tries > 300) clearInterval(timer); }, 1000);
 

@@ -81,6 +81,31 @@ async function e(e={}){var r=e,t=!!globalThis.window,n=!!globalThis.WorkerGlobal
 })();
 
 ;
+// ---- src/wrap.js ----
+// Wraps a method of one of the Web App's classes without breaking EA's this.superclass().
+// EA's superclass() finds the parent method by looking for the calling function on the prototype chain,
+// so simply replacing C.prototype[name] makes it fail (the transfer list went blank). Instead the original
+// is moved onto a new prototype inserted just above C.prototype, where superclass() still finds it.
+(function () {
+  if (window.__gxWrap) return;
+  window.__gxWrap = function (C, name, make) {
+    const proto = C && C.prototype;
+    if (!proto) return false;
+    const orig = proto[name];
+    if (typeof orig !== "function") return false;
+    const own = Object.prototype.hasOwnProperty.call(proto, name);
+    if (own) {
+      const mid = Object.create(Object.getPrototypeOf(proto));
+      Object.defineProperty(mid, name, { value: orig, writable: true, configurable: true });
+      Object.defineProperty(mid, "constructor", { value: C, writable: true, configurable: true });
+      Object.setPrototypeOf(proto, mid);
+    }
+    Object.defineProperty(proto, name, { value: make(orig), writable: true, configurable: true });
+    return true;
+  };
+})();
+
+;
 // ---- src/repo.js ----
 // Fetches a file from the GitHub repo (the solver engine, the set catalog), which may be private.
 // With the extension, its loader holds your read-only token and fetches for the page (src/loader.js).
@@ -5484,17 +5509,14 @@ window.GallerySolver = (${solverSrc})(window);
     if (!C || !C.prototype || !C.prototype.viewDidAppear) return false;
     const flag = "__gxStock_" + kind;
     if (C.prototype[flag]) return true;
-    const appear = C.prototype.viewDidAppear, leave = C.prototype.viewWillDisappear;
-    C.prototype.viewDidAppear = function () { const r = appear.apply(this, arguments); try { live[kind].add(this); refreshFabs(); } catch (_) {} return r; };
-    C.prototype.viewWillDisappear = function () {
-      try { live[kind].delete(this); refreshFabs(); } catch (_) {}
-      return leave ? leave.apply(this, arguments) : undefined;
-    };
+    if (!window.__gxWrap || !C.prototype.viewWillDisappear) return false;
+    window.__gxWrap(C, "viewDidAppear", appear => function () { const r = appear.apply(this, arguments); try { live[kind].add(this); refreshFabs(); } catch (_) {} return r; });
+    window.__gxWrap(C, "viewWillDisappear", leave => function () { try { live[kind].delete(this); refreshFabs(); } catch (_) {} return leave.apply(this, arguments); });
     C.prototype[flag] = true;
     return true;
   }
   const SCREENS = [["UTTransfersHubViewController", "stock"], ["UTMarketSearchFiltersViewController", "stock"], ["UTWatchListViewController", "stock"],
-];
+    ["UTTransferListViewController", "swap"], ["UTTransferListSplitViewController", "swap"]];
   let tries = 0;
   const timer = setInterval(() => { if (SCREENS.map(([n, k]) => hook(n, k)).every(Boolean) || ++tries > 300) clearInterval(timer); }, 1000);
 
