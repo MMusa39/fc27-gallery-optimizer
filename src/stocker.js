@@ -311,7 +311,7 @@
     return true;
   }
   const SCREENS = [["UTTransfersHubViewController", "stock"], ["UTMarketSearchFiltersViewController", "stock"], ["UTWatchListViewController", "stock"],
-    ["UTTransferListViewController", "swap"], ["UTTransferListSplitViewController", "swap"]];
+];
   let tries = 0;
   const timer = setInterval(() => { if (SCREENS.map(([n, k]) => hook(n, k)).every(Boolean) || ++tries > 300) clearInterval(timer); }, 1000);
 
