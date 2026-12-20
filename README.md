@@ -144,6 +144,8 @@ The **STOCK CLUB** button appears on the Transfers screens. Add players by name 
 - Pacing: 2 s between searches, a 15 s pause every minute, one buy per search (with no delay before buying), a stop on the first 401/429/458 (captcha)/470 (coins)/494/512/521, and a stop after a 60–120 min run (no search cap). The search count updates after every search, and each pass with no buys is logged. There is also an optional spend limit.
 - It only ever buys with Buy Now at or under your price, and never lists or sells anything.
 
+**Swap from transfer list** (in the same panel): **Find swaps** lists the tradeable players on your transfer list (not listed right now, not sold) whose club copy is untradeable. **Swap N** puts each into your club and sends the untradeable copy to SBC storage, a second or so apart.
+
 ## Keeping the repo private
 
 The extension and the phone userscript can load everything from a private repo with a read-only token:

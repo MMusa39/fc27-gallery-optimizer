@@ -1209,6 +1209,26 @@ with sync_playwright() as p:
             xp.wait_for_timeout(500)
             assert xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.id)") == [902]
             assert "Removed 1 you already own tradeable" in sh.locator(".card").inner_text()
+            # Swap from the transfer list
+            xp.evaluate("""() => {
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              const card = (id, def, tradeable, state) => ({ id, definitionId: def, rating: 87, isTradeable: () => tradeable, isPlayer: () => true, _auction: { tradeId: state ? 'T' + id : '0', tradeState: state } });
+              const club = [card(61, 701, false), card(62, 703, true), card(64, 704, false)];
+              const tl = [card(71, 701, true, 'expired'), card(72, 702, true, 'active'), card(73, 703, true, null), card(74, 704, true, 'closed'), card(75, 705, true, null)];
+              window.__sw = { moves: [] };
+              window.__gxApi.pageAll = async (fn, label) => (label === 'club' ? club : []);
+              S.Item.requestTransferItems = () => obs({ success: true, status: 200, response: { items: tl } });
+              S.Item.move = (items, pile, swap) => { window.__sw.moves.push([items.map(i => i.id), pile, !!swap]); return obs({ success: true, status: 200 }); };
+              S.Item.requestUnassignedItems = () => obs({ success: true, status: 200, response: { items: [club[0]] } });
+            }""")
+            sh.locator("button[data-a=close]").click(); sh.locator(".fab").click()
+            sh.locator("button[data-a=findswaps]").click()
+            sh.locator("button[data-a=doswaps]", has_text="Swap 1").wait_for(timeout=10000)
+            sh.locator("button[data-a=doswaps]").click()
+            sh.locator("text=Done: swapped 1 of 1").wait_for(timeout=10000)
+            assert xp.evaluate("window.__sw.moves") == [[[71], 7, True], [[61], 10, False]], xp.evaluate("window.__sw.moves")
+            print("ok  swap from transfer list: only an unlisted, unsold tradeable with an untradeable club copy is swapped in; the untradeable goes to SBC storage (listed, sold, tradeable-copy and no-copy cards left alone)")
+            sh.locator("button[data-a=findswaps]").wait_for()
             sh.locator("button[data-a=close]").click()
             print("ok  club stocking: searches the list round-robin (a player with no listing waits for the next pass), skips players you own tradeable, buys the last listed card at or under the price, sends new players to the club, swaps an untradeable club copy and moves it to SBC storage; imports FUTNEXT filters; Add rating adds a rating's regular golds, a player can be removed, and adding the rating again brings them back; Remove ones I own drops players with a tradeable club copy")
             print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch; a Hero in a Regular search is dropped after one look; by player name, it suggests the name and bids only on that player")

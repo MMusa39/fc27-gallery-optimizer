@@ -154,19 +154,67 @@
     const r = await observe(svc().Item.move([it], P.CLUB, true)); // swap with the club's copy
     if (!(r && r.success)) throw stop(`Bought ${p.name}, but the swap with your club copy failed (status ${errOf(r)}); the new card is in unassigned. Stopped.`);
     run.club.set(p.id, [it, ...copies.filter(c => c !== untradeable)]);
-    // The swapped-out untradeable is now in unassigned: send it to SBC storage.
+    return oldToStorage(untradeable, p.id);
+  }
+  // After a swap the old untradeable copy lands in unassigned: send it to SBC storage.
+  async function oldToStorage(untradeable, defId) {
+    const P = PILE();
     await sleep(gap(800, 1500));
     let old = null;
     try {
       try { repositories.Item.setDirty(P.PURCHASED); } catch (_) {} // eslint-disable-line no-undef
       const u = await observe(svc().Item.requestUnassignedItems());
-      old = itemsOf(u).find(x => x.id === untradeable.id) || itemsOf(u).find(x => x.definitionId === p.id && !is(x, "isTradeable"));
+      old = itemsOf(u).find(x => x.id === untradeable.id) || itemsOf(u).find(x => x.definitionId === defId && !is(x, "isTradeable"));
     } catch (_) {}
     if (!old) return "swapped into your club (couldn't find the old copy in unassigned to move to storage)";
     if (full(P.STORAGE)) return "swapped into your club; SBC storage is full, so the untradeable copy is in unassigned";
     await sleep(gap(800, 1500));
     const m = await observe(svc().Item.move([old], P.STORAGE));
     return m && m.success ? "swapped into your club, and the untradeable copy went to SBC storage" : `swapped into your club; couldn't move the untradeable copy to storage (status ${errOf(m)})`;
+  }
+
+  // ---------- swap from the transfer list ----------
+  // Tradeable players sitting on your transfer list (not listed right now, and not sold) whose club copy is
+  // untradeable: swap each into the club and send the untradeable copy to SBC storage. Shows the list first.
+  let sw = null;
+  const swLog = m => { sw.log.unshift(new Date().toLocaleTimeString() + "  " + m); draw(); };
+  async function findSwaps() {
+    sw = { phase: "finding", list: [], log: [] }; draw();
+    try {
+      const t = await observe(svc().Item.requestTransferItems());
+      if (!t || !t.success) throw new Error(`EA didn't return your transfer list (status ${errOf(t)})`);
+      const club = await clubCopies(), seen = new Set();
+      for (const it of itemsOf(t)) {
+        const a = auction(it) || {};
+        if (!is(it, "isPlayer") || !is(it, "isTradeable") || is(it, "isLimitedUse")) continue;
+        if (a.tradeState === "active" || a.tradeState === "closed") continue; // listed right now, or sold
+        const old = (club.get(it.definitionId) || []).find(c => !is(c, "isTradeable"));
+        if (!old || seen.has(it.definitionId)) continue;
+        seen.add(it.definitionId);
+        let name = "";
+        try { name = (A().playerName && A().playerName({ id: String(it.definitionId), defId: it.definitionId, assetId: it.databaseId })) || ""; } catch (_) {}
+        if (!name) { try { name = it.getStaticData().name; } catch (_) { name = "Player " + it.definitionId; } }
+        sw.list.push({ it, old, name, r: it.rating });
+      }
+      sw.phase = "found";
+    } catch (e) { sw.phase = "done"; swLog("Couldn't look: " + (e.message || e)); }
+    draw();
+  }
+  async function doSwaps() {
+    if (!sw || sw.phase !== "found" || !sw.list.length) return;
+    sw.phase = "running"; sw.done = 0; draw();
+    const P = PILE();
+    for (const x of sw.list) {
+      if (sw.stop) { swLog("Stopped."); break; }
+      await sleep(gap(800, 1500));
+      const r = await observe(svc().Item.move([x.it], P.CLUB, true));
+      if (!(r && r.success)) { const code = errOf(r); swLog(`${x.name}: the swap failed (status ${code}).`); if (STOP_ON[code]) { swLog(`Stopped: ${STOP_ON[code]}.`); break; } continue; }
+      const where = await oldToStorage(x.old, x.it.definitionId);
+      sw.done++; x.ok = true;
+      swLog(`${x.name} (${x.r}): ${where}.`);
+    }
+    sw.phase = "done";
+    swLog(`Done: swapped ${sw.done} of ${sw.list.length}.`);
   }
 
   async function start() {
@@ -282,6 +330,9 @@
       else if (a === "dropowned") dropOwned();
       else if (a === "import") root.querySelector("input[type=file]").click();
       else if (a === "clear") { if (confirmClear()) { s.list = []; save(s); draw(); } }
+      else if (a === "findswaps") findSwaps();
+      else if (a === "doswaps") doSwaps();
+      else if (a === "stopswaps" && sw) sw.stop = true;
       else if (a === "setall") { s.list.forEach(p => { p.price = s.price; }); save(s); draw(); }
     });
     wrap.addEventListener("input", async e => {
@@ -391,6 +442,14 @@
       <div class="row" style="margin-top:12px">
         <label><input type="checkbox" data-f="skipOwned" ${s.skipOwned ? "checked" : ""} ${going ? "disabled" : ""} style="width:auto"> Skip players I already own a tradeable copy of</label>
         <label>Spend limit <input type="number" data-f="spend" value="${s.spend}" step="1000" min="0" ${going ? "disabled" : ""}> (0 = none)</label>
+      </div>
+      <div style="margin-top:14px;border-top:1px solid #1c2b42;padding-top:12px">
+        <div class="row"><div><b>Swap from transfer list</b><div class="mut small">Tradeable players on your transfer list (not listed, not sold) whose club copy is untradeable go into your club; the untradeable copy goes to SBC storage.</div></div><span class="sp"></span>
+          ${sw && sw.phase === "running" ? `<button class="btn stop" data-a="stopswaps">Stop</button>` : `<button class="btn" data-a="findswaps" ${going || (sw && sw.phase === "finding") ? "disabled" : ""}>${sw && sw.phase === "finding" ? "Looking\u2026" : "Find swaps"}</button>`}
+          ${sw && sw.phase === "found" && sw.list.length ? `<button class="btn pri" data-a="doswaps" ${going ? "disabled" : ""}>Swap ${sw.list.length}</button>` : ""}</div>
+        ${sw && sw.phase !== "finding" && sw.list.length ? `<table><tr><th>Player</th><th>OVR</th><th></th></tr>${sw.list.map(x => `<tr><td>${esc(x.name)}</td><td>${x.r || ""}</td><td>${x.ok ? '<span class="tag ok">swapped</span>' : ""}</td></tr>`).join("")}</table>` : ""}
+        ${sw && sw.phase === "found" && !sw.list.length ? '<div class="mut small" style="margin-top:8px">Nothing to swap: no unlisted player on your transfer list has an untradeable copy in your club.</div>' : ""}
+        ${sw && sw.log.length ? `<pre>${esc(sw.log.join("\n"))}</pre>` : ""}
       </div>
       <div class="note">This buys cards with your coins. 2 s between searches with a 15 s pause every minute, one buy per search, bought with no delay; it stops at the first 401, 429, 458 (captcha), 470 (coins), 494, 512 or 521 from EA, or after a run of 60\u2013120 min. EA doesn't allow automated trading and watches for it.</div>
       ${run ? `<div class="row" style="margin-top:10px"><span>Bought <b>${run.bought}</b></span><span>Spent <b>${fmt(run.spent)}</b></span><span>Searches <b>${run.searches}</b></span>${going && run.last ? `<span class="mut">Last searched: ${esc(run.last)}${run.lastFound ? ` (${run.lastFound} found)` : ""}</span>` : ""}</div>` : ""}
