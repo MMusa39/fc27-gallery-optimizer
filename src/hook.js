@@ -6,6 +6,8 @@
   window.__gxHooked = true;
   // The extension's loader (src/loader.js) fetches the optimizer and hands it over here, because
   // only a script running in the page itself may add it to the page.
+  // With a token saved in the extension, its loader fetches repo files for the page (src/repo.js).
+  document.addEventListener("gx-bridge", e => { if (e.detail === "token") window.__gxRepoBridge = true; });
   document.addEventListener("gx-code", e => {
     if (window.__gxLoaded || typeof e.detail !== "string" || !e.detail.startsWith("// FC 27 Gallery Optimizer")) return;
     window.__gxNoAutoOpen = true;

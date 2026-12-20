@@ -422,9 +422,10 @@
   if (!remote || !Array.isArray(remote.sets)) remote = null;
   async function fetchRemote() {
     try {
-      const res = await fetch(C.REMOTE_URL + "?t=" + Math.floor(Date.now() / 36e5), { cache: "no-store" });
-      if (!res.ok) return;
-      const parsed = C.fromRemote(await res.json());
+      let json;
+      if (window.__gxRepoFetch) json = await window.__gxRepoFetch("catalog/catalog.json", "json");
+      else { const res = await fetch(C.REMOTE_URL + "?t=" + Math.floor(Date.now() / 36e5), { cache: "no-store" }); if (!res.ok) return; json = await res.json(); }
+      const parsed = C.fromRemote(json);
       if (!parsed) return;
       const sig = JSON.stringify(parsed.sets);
       if (remote && JSON.stringify(remote.sets) === sig && JSON.stringify(remote.tags) === JSON.stringify(parsed.tags)) return;

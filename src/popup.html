@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>FC 27 Gallery Optimizer</title>
+<style>
+  body{margin:0;width:330px;padding:14px;background:#0c1626;color:#e8f0fb;font:13px/1.45 system-ui,sans-serif}
+  h1{font-size:15px;margin:0 0 6px}p{margin:0 0 10px;color:#9fb3cc}
+  input{width:100%;box-sizing:border-box;background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:7px;padding:7px;font:12px ui-monospace,monospace}
+  .row{display:flex;gap:6px;margin-top:8px}button{flex:1;background:#152338;border:1px solid #2a3d5a;color:inherit;border-radius:7px;padding:7px;font:600 12px system-ui,sans-serif;cursor:pointer}
+  button.pri{background:#22e3c3;color:#04201b;border-color:#22e3c3}#msg{margin-top:10px;min-height:18px}.ok{color:#5ff0c4}.bad{color:#ff9b9b}
+</style></head><body>
+<h1>GitHub access</h1>
+<p>Needed once the repo is private. Paste a fine-grained token with access to this repo only and <b>Contents: Read-only</b>. It stays in the extension; the Web App never sees it.</p>
+<input id="tok" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false">
+<div class="row"><button class="pri" id="save">Save &amp; test</button><button id="clear">Remove</button></div>
+<div id="msg"></div>
+<p style="margin-top:10px">After saving, reload the Web App.</p>
+<script src="popup.js"></script>
+</body></html>

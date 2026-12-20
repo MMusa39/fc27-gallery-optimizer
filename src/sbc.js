@@ -19,7 +19,9 @@
   let glpkP = null;
   async function engine() {
     if (!window.GalleryGLPK) return null;
-    if (!glpkP) glpkP = fetch(window.__gxGlpkWasm || WASM_URL).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); })
+    if (!glpkP) glpkP = (window.__gxGlpkWasm || !window.__gxRepoFetch
+      ? fetch(window.__gxGlpkWasm || WASM_URL).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); })
+      : window.__gxRepoFetch("vendor/glpk/glpk.wasm", "buffer"))
       .then(b => window.GalleryGLPK({ wasmBinary: new Uint8Array(b) }))
       .then(g => { window.__gxGlpkOk = true; return g; })
       .catch(e => { glpkP = null; console.warn("[gx] GLPK didn't load", e); return null; });

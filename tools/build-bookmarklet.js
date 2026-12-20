@@ -3,7 +3,7 @@
 const fs = require("fs"), path = require("path");
 const root = path.join(__dirname, "..");
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
-const files = ["src/hook.js", "src/tags.js", "src/catalog.js", "src/solver.js", "src/history.js", "src/viewer.js", "src/app.js", "src/sbc-model.js", "src/sbc.js", "src/bidder.js", "src/stocker.js"];
+const files = ["src/hook.js", "src/repo.js", "src/tags.js", "src/catalog.js", "src/solver.js", "src/history.js", "src/viewer.js", "src/app.js", "src/sbc-model.js", "src/sbc.js", "src/bidder.js", "src/stocker.js"];
 // GLPK (vendor/glpk, GPL-3) for the SBC solver, turned from a module into a plain script so it can go
 // in the bundle. src/sbc.js fetches its glpk.wasm from GitHub the first time it's needed.
 const GLPK_URL = "https://raw.githubusercontent.com/MMusa39/fc27-gallery-optimizer/main/vendor/glpk/glpk.js";
@@ -39,15 +39,19 @@ const userscript = `// ==UserScript==
 // @run-at       document-start
 // @inject-into  page
 // @grant        none
-// @downloadURL  https://raw.githubusercontent.com/MMusa39/fc27-gallery-optimizer/main/dist/fc27-optimizer.user.js
-// @updateURL    https://raw.githubusercontent.com/MMusa39/fc27-gallery-optimizer/main/dist/fc27-optimizer.user.js
 // ==/UserScript==
+// Once the repo is private: paste your read-only GitHub token between the quotes below.
+// (This script doesn't update itself, so the token stays; the optimizer itself still updates on every load.)
+var GX_TOKEN = "";
 (function () {
   if (window.__gxLoaded || window.__gxUserscript) return;
   window.__gxUserscript = true;
   window.__gxNoAutoOpen = true; // show the Gallery button; don't open the Gallery on every load
-  fetch("${URL}?t=" + Date.now(), { cache: "no-store" })
-    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+  if (GX_TOKEN) window.__gxToken = GX_TOKEN; // src/repo.js uses it for the solver engine and the set catalog
+  var get = GX_TOKEN
+    ? fetch("https://api.github.com/repos/MMusa39/fc27-gallery-optimizer/contents/dist/gx.js?ref=main", { cache: "no-store", headers: { Authorization: "Bearer " + GX_TOKEN, Accept: "application/vnd.github.raw+json" } })
+    : fetch("${URL}?t=" + Date.now(), { cache: "no-store" });
+  get.then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status + (GX_TOKEN && (r.status === 401 || r.status === 404) ? " (check GX_TOKEN)" : "")); return r.text(); })
     .then(function (t) {
       var add = function () { var s = document.createElement("script"); s.textContent = t; (document.head || document.documentElement).appendChild(s); };
       if (document.documentElement) add(); else document.addEventListener("DOMContentLoaded", add);

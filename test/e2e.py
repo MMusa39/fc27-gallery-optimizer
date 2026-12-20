@@ -505,6 +505,15 @@ with sync_playwright() as p:
     v.locator("button[data-act=mclose]").first.click()
     print(f"ok  share code for account 100 holds {len(code.split(':')[2].split(','))} first-owner cards")
 
+    def api_route_phone(r):
+        cors = {"Access-Control-Allow-Origin": "*"}
+        if r.request.method == "OPTIONS":
+            return r.fulfill(status=204, headers={**cors, "Access-Control-Allow-Headers": "Authorization, Accept", "Access-Control-Allow-Methods": "GET"})
+        if (r.request.headers.get("authorization") or "") != "Bearer test-token": return r.fulfill(status=404, json={"message": "Not Found"}, headers=cors)
+        u = r.request.url.split("?")[0]
+        if u.endswith("dist/gx.js"): return r.fulfill(body=GX.replace("\n", "\nwindow.__gxFrom = 'api';\n", 1), content_type="text/plain", headers=cors)
+        if u.endswith("glpk.wasm"): return r.fulfill(body=(ROOT / "vendor/glpk/glpk.wasm").read_bytes(), content_type="application/octet-stream", headers=cors)
+        return r.fulfill(json=hosted, headers=cors)
     # A phone: no extension, just the bookmark tapped on the Web App (with a strict script policy).
     def bare_route(r):
         u = r.request.url
@@ -626,15 +635,43 @@ with sync_playwright() as p:
     pv.locator("text=cards in your Gallery history").wait_for()
     assert pv.locator(".fut, .pk, button[data-fo]").count() > 50
     print("ok  logged out: last account shown; menu switches to the other account's saved cards")
+    # The userscript with a token pasted in, against a private repo (public links 404)
+    pr = phone.new_page()
+    pr.on("pageerror", lambda e: errors.append("userscript+token: " + str(e)))
+    pr.route("https://www.ea.com/**", bare_route)
+    pr.route("https://raw.githubusercontent.com/**", lambda r: r.fulfill(status=404, body="404: Not Found", headers={"Access-Control-Allow-Origin": "*"}))
+    pr.route("https://api.github.com/**", api_route_phone)
+    pr.add_init_script(script=(ROOT / "dist" / "fc27-optimizer.user.js").read_text().replace('var GX_TOKEN = "";', 'var GX_TOKEN = "test-token";'))
+    pr.goto(BASE + "?nofutnext=1")
+    pr.locator("#gx-host").wait_for(state="attached", timeout=15000)
+    assert pr.evaluate("window.__gxFrom") == "api"
+    assert pr.evaluate("window.__gxRepoFetch('catalog/catalog.json', 'json').then(j => !!j)")
+    assert pr.evaluate("window.__gxRepoFetch('vendor/glpk/glpk.wasm', 'buffer').then(b => b.byteLength)") > 100000
+    print("ok  phone userscript with a token: loads from the private repo, and fetches the solver engine and catalog with it")
     phone.close()
     b.close()
 
     # The packaged extension: its loader takes the latest build from GitHub, else its own copy.
-    import tempfile
-    for online in (True, False):
+    import tempfile, hashlib
+    ext_id = "".join("abcdefghijklmnop"[int(c, 16)] for c in hashlib.sha256(str(ROOT.resolve()).encode()).hexdigest()[:32])
+    def api_route(r):  # GitHub's API for the private repo: answers only with the right token
+        if r.request.method == "OPTIONS":
+            return r.fulfill(status=204, headers={"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Authorization, Accept", "Access-Control-Allow-Methods": "GET"})
+        cors = {"Access-Control-Allow-Origin": "*"}
+        if (r.request.headers.get("authorization") or "") != "Bearer test-token": return r.fulfill(status=404, json={"message": "Not Found"}, headers=cors)
+        u = r.request.url.split("?")[0]
+        api_hits.append(u.split("/contents/")[-1])
+        if u.endswith("dist/gx.js"): return r.fulfill(body=GX.replace("\n", "\nwindow.__gxFrom = 'api';\n", 1), content_type="text/plain", headers=cors)
+        if u.endswith("glpk.wasm"): return r.fulfill(body=(ROOT / "vendor/glpk/glpk.wasm").read_bytes(), content_type="application/octet-stream", headers=cors)
+        if u.endswith("manifest.json"): return r.fulfill(body=(ROOT / "manifest.json").read_text(), content_type="text/plain", headers=cors)
+        return r.fulfill(json=hosted, headers=cors)
+    api_hits = []
+    for mode in ("token", "public", "offline"):
+        online = mode != "offline"
         ext = p.chromium.launch_persistent_context(tempfile.mkdtemp(), executable_path="/usr/bin/google-chrome", headless=False,
             args=["--headless=new", "--no-sandbox", f"--disable-extensions-except={ROOT}", f"--load-extension={ROOT}"], viewport={"width": 1280, "height": 800})
-        def ext_raw(r, *_, online=online):
+        def ext_raw(r, *_, online=online, mode=mode):
+            if mode == "token": return r.fulfill(status=404, body="404: Not Found", headers={"Access-Control-Allow-Origin": "*"})  # the repo is private
             if "glpk.wasm" in r.request.url:
                 return r.fulfill(body=(ROOT / "vendor/glpk/glpk.wasm").read_bytes(), content_type="application/octet-stream", headers={"Access-Control-Allow-Origin": "*"})
             if "dist/gx.js" in r.request.url:
@@ -642,20 +679,28 @@ with sync_playwright() as p:
                 return r.fulfill(body=GX.replace("\n", "\nwindow.__gxFrom = 'github';\n", 1), content_type="text/plain", headers={"Access-Control-Allow-Origin": "*"})
             return r.fulfill(json=hosted, headers={"Access-Control-Allow-Origin": "*"})
         ext.route("https://raw.githubusercontent.com/**", ext_raw)
+        ext.route("https://api.github.com/**", api_route)
+        if mode == "token":
+            pop = ext.new_page(); pop.goto(f"chrome-extension://{ext_id}/src/popup.html")
+            pop.fill("#tok", "wrong-token"); pop.click("#save"); pop.locator("#msg.bad").wait_for(timeout=10000)
+            pop.fill("#tok", "test-token"); pop.click("#save"); pop.locator("#msg.ok", has_text="Saved").wait_for(timeout=10000)
+            assert pop.evaluate("chrome.storage.local.get('gxToken').then(x => x.gxToken)") == "test-token"
+            pop.close()
         xp = ext.new_page()
         xp.on("pageerror", lambda e: errors.append("extension: " + str(e)))
         xp.route("https://www.ea.com/**", bare_route)
         xp.goto(BASE)
         xp.locator("#gx-host").wait_for(state="attached", timeout=15000)
-        got_from = xp.evaluate("window.__gxFrom || 'built-in'"); assert got_from == ("github" if online else "built-in"), (online, got_from)
+        got_from = xp.evaluate("window.__gxFrom || 'built-in'"); assert got_from == {"token": "api", "public": "github", "offline": "built-in"}[mode], (mode, got_from)
+        assert xp.evaluate("typeof window.__gxToken") == "undefined"  # the token never enters the page
         assert xp.locator("#gx-host iframe").count() == 0  # doesn't open by itself on a normal visit
         xp.evaluate("""async () => { await new Promise(res => { const x = new XMLHttpRequest(); x.open('GET', '/ut/game/fc27/purchased/items'); x.onload = res; x.send(); }); }""")
         xp.wait_for_timeout(1200)
         assert xp.evaluate("GxHistory.all().then(a => a.length)") == 12, "hook captures once (not twice)"
         xp.locator("#gx-host #fab").click()
         xp.frame_locator("#gx-host iframe").locator("button[data-cmd=syncGallery]").first.wait_for()
-        print(f"ok  extension: loads the {'latest build from GitHub' if online else 'built-in copy (GitHub unreachable)'}; captures packs; Gallery opens on click")
-        if online:
+        print(f"ok  extension: loads the {({'token': 'latest build from the private repo with the token saved in its popup (a wrong token is refused there)', 'public': 'latest build from GitHub', 'offline': 'built-in copy (GitHub unreachable)'})[mode]}; captures packs; Gallery opens on click")
+        if mode == "token":
             # SBC solver on a stand-in challenge (shapes as the FUTNEXT enhancer uses them).
             xp.evaluate("document.querySelector('#gx-host').shadowRoot.querySelector('.ov').style.display='none'")  # close the Gallery
             xp.evaluate(SBC_MOCK)
@@ -1167,6 +1212,8 @@ with sync_playwright() as p:
             sh.locator("button[data-a=close]").click()
             print("ok  club stocking: searches the list round-robin (a player with no listing waits for the next pass), skips players you own tradeable, buys the last listed card at or under the price, sends new players to the club, swaps an untradeable club copy and moves it to SBC storage; imports FUTNEXT filters; Add rating adds a rating's regular golds, a player can be removed, and adding the rating again brings them back; Remove ones I own drops players with a tradeable club copy")
             print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch; a Hero in a Regular search is dropped after one look; by player name, it suggests the name and bids only on that player")
+            assert {"dist/gx.js", "vendor/glpk/glpk.wasm"} <= set(api_hits), api_hits
+            print("ok  private repo: the SBC solver's engine came through the extension with the token (public links all 404)")
         ext.close()
 
 if errors:

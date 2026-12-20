@@ -144,6 +144,15 @@ The **STOCK CLUB** button appears on the Transfers screens. Add players by name 
 - Pacing: 2 s between searches, a 15 s pause every minute, one buy per search (with no delay before buying), a stop on the first 401/429/458 (captcha)/470 (coins)/494/512/521, and a stop after a 60–120 min run (no search cap). The search count updates after every search, and each pass with no buys is logged. There is also an optional spend limit.
 - It only ever buys with Buy Now at or under your price, and never lists or sells anything.
 
+## Keeping the repo private
+
+The extension and the phone userscript can load everything from a private repo with a read-only token:
+
+1. Create a fine-grained personal access token on GitHub (Settings → Developer settings → Personal access tokens → Fine-grained tokens) with **Only select repositories** → this repo, and **Contents: Read-only**.
+2. **Extension:** click its icon in Chrome's toolbar, paste the token, **Save & test**, then reload the Web App. The loader fetches the build, the SBC solver's engine and the set catalog through GitHub's API with the token; the Web App page never sees it.
+3. **Phone userscript:** open it in the Userscripts app and paste the token between the quotes of `var GX_TOKEN = "";`. The userscript doesn't update itself, so the token stays; the optimizer still updates on every load.
+4. Then make the repo private. (The bookmarklet has no token and stops working; use the userscript.)
+
 ## Where the Gallery history comes from
 
 EA attaches an `isCollected` flag to every item it sends: true means that card version is in your Gallery history. The Web App ignores the flag, so the extension copies it onto each item as it loads. **Sync Gallery history** then runs the Web App's concept-player search over every player definition in the game and keeps the results marked `isCollected`.
