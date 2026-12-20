@@ -1178,7 +1178,7 @@ with sync_playwright() as p:
             sk, slog = xp.evaluate("window.__sk"), xp.evaluate("window.__gxStock.state().log")
             assert sk["searches"] == [801, 802, 804, 804], (sk["searches"], slog)        # round robin; 803 skipped; 804 retried next pass
             assert sk["buys"] == [[12, 7400], [14, 7500], [15, 7000]], sk["buys"]          # the last listed at/under the price, never 7600
-            assert sk["moves"] == [[[12], 7, False], [[1], 10, False], [[14], 7, False], [[15], 7, False]], sk["moves"]  # club; untradeable copy to storage, then the new card into the club; club
+            assert sk["moves"] == [[[12], 7, False], [[14], 7, False], [[15], 7, False]], sk["moves"]  # each into the club the way EA's Swap does it (EA stores the untradeable copy itself)
             assert slog[0].endswith("Done: bought 3 for 21,900 coins."), slog
             assert xp.evaluate("window.__gxStock.state().searches") == 4 and "Searches 4" in sh.locator(".card").inner_text().replace("\n", " ")
             # FUTNEXT filters import
@@ -1248,7 +1248,7 @@ with sync_playwright() as p:
             sh.locator("button[data-a=doswaps]", has_text="Swap 1").wait_for(timeout=10000)
             sh.locator("button[data-a=doswaps]").click()
             sh.locator("text=Done: swapped 1 of 1").wait_for(timeout=10000)
-            assert xp.evaluate("window.__sw.moves") == [[[61], 10, False], [[71], 7, False]], xp.evaluate("window.__sw.moves")  # untradeable to storage first, then the tradeable into the club
+            assert xp.evaluate("window.__sw.moves") == [[[71], 7, False]], xp.evaluate("window.__sw.moves")  # EA's own Swap call: move(card, CLUB), no third argument
             sh.locator("button[data-a=close]").click()
             xp.evaluate("() => { window.__tlv.viewWillDisappear(); window.__svv.viewWillDisappear(); }")
             assert xp.evaluate("window.__baseLeft") == 2

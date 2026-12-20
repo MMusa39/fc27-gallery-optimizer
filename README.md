@@ -144,7 +144,7 @@ The **STOCK CLUB** button appears on the Transfers screens. Add players by name 
 - Pacing: 2 s between searches, a 15 s pause every minute, one buy per search (with no delay before buying), a stop on the first 401/429/458 (captcha)/470 (coins)/494/512/521, and a stop after a 60–120 min run (no search cap). The search count updates after every search, and each pass with no buys is logged. There is also an optional spend limit.
 - It only ever buys with Buy Now at or under your price, and never lists or sells anything.
 
-**SWAP UNTRADEABLES** (the blue button on the Transfer List screen) lists the tradeable players on your transfer list (not listed right now, not sold) whose club copy is untradeable, as soon as you tap it. **Swap N** sends each untradeable club copy to SBC storage and then moves the tradeable card into your club, a second or so apart. (EA refuses a straight swap from the transfer list, because the untradeable copy can't go to the transfer list.) Cards bought by Stock club are placed the same way.
+**SWAP UNTRADEABLES** (the blue button on the Transfer List screen) lists the tradeable players on your transfer list (not listed right now, not sold) whose club copy is untradeable, as soon as you tap it. **Swap N** swaps each into your club the way EA's own Swap button does (`move(card, CLUB)`), a second or so apart; EA itself sends the untradeable copy to SBC storage. It checks SBC storage isn't full first. Cards bought by Stock club are placed the same way.
 
 ## Keeping the repo private
 

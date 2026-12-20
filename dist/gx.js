@@ -5364,40 +5364,15 @@ window.GallerySolver = (${solverSrc})(window);
     run.club.set(p.id, [it, ...copies.filter(c => c !== untradeable)]);
     return res.msg;
   }
-  // Puts a tradeable card in the club in place of its untradeable copy, which goes to SBC storage. EA won't
-  // swap a card in from the transfer list when the club copy is untradeable (it would have to go to the
-  // transfer list), so: club copy to storage first, then the new card into the free club slot. If EA won't
-  // take the club copy to storage, fall back to its own swap (works from unassigned) and store it afterwards.
+  // Puts a tradeable card in the club in place of its untradeable copy. This is exactly what EA's own Swap
+  // button does (services.Item.move(card, CLUB), no third argument), and EA then sends the untradeable copy
+  // to SBC storage by itself. (Checked live: the untradeable showed up in SBC storage under a new card id.)
   async function replaceUntradeable(it, old) {
     const P = PILE();
-    if (full(P.STORAGE)) return { ok: false, msg: "SBC storage is full" };
-    const m = await observe(svc().Item.move([old], P.STORAGE));
-    if (m && m.success) {
-      await sleep(gap(800, 1500));
-      const c = await observe(svc().Item.move([it], P.CLUB));
-      if (c && c.success) return { ok: true, msg: "into your club, and the untradeable copy went to SBC storage" };
-      return { ok: false, code: errOf(c), msg: `the untradeable copy went to SBC storage but the new card couldn't go into your club (status ${errOf(c)})` };
-    }
-    await sleep(gap(800, 1500));
-    const w = await observe(svc().Item.move([it], P.CLUB, true));
-    if (!(w && w.success)) return { ok: false, code: errOf(w) || errOf(m), msg: `EA refused both moving the untradeable copy to storage (status ${errOf(m)}) and the swap (status ${errOf(w)})` };
-    return { ok: true, msg: await oldToStorage(old, it.definitionId) };
-  }
-  // After a swap the old untradeable copy lands in unassigned: send it to SBC storage.
-  async function oldToStorage(untradeable, defId) {
-    const P = PILE();
-    await sleep(gap(800, 1500));
-    let old = null;
-    try {
-      try { repositories.Item.setDirty(P.PURCHASED); } catch (_) {} // eslint-disable-line no-undef
-      const u = await observe(svc().Item.requestUnassignedItems());
-      old = itemsOf(u).find(x => x.id === untradeable.id) || itemsOf(u).find(x => x.definitionId === defId && !is(x, "isTradeable"));
-    } catch (_) {}
-    if (!old) return "swapped into your club (couldn't find the old copy in unassigned to move to storage)";
-    if (full(P.STORAGE)) return "swapped into your club; SBC storage is full, so the untradeable copy is in unassigned";
-    await sleep(gap(800, 1500));
-    const m = await observe(svc().Item.move([old], P.STORAGE));
-    return m && m.success ? "swapped into your club, and the untradeable copy went to SBC storage" : `swapped into your club; couldn't move the untradeable copy to storage (status ${errOf(m)})`;
+    if (full(P.STORAGE)) return { ok: false, msg: "SBC storage is full, so EA has nowhere to put the untradeable copy" };
+    const r = await observe(svc().Item.move([it], P.CLUB));
+    if (r && r.success) return { ok: true, msg: "into your club; EA sent the untradeable copy to SBC storage" };
+    return { ok: false, code: errOf(r), msg: `EA refused the swap (status ${errOf(r)})` };
   }
 
   // ---------- swap from the transfer list ----------
