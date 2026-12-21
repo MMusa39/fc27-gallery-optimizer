@@ -1184,7 +1184,7 @@ with sync_playwright() as p:
             assert xp.evaluate("window.__gxStock.state().searches") == 4 and "Searches 4" in sh.locator(".card").inner_text().replace("\n", " ")
             # FUTNEXT filters import
             imp = xp.evaluate("""window.__gxStock.importFutnext({ filters: { x: { playerData: { id: 224232, commonName: 'Barella', rating: 87 }, criteria: { maxBuy: 7500 } } } })""")
-            assert imp == [{"id": 224232, "name": "Barella", "r": 87, "price": 7500}], imp
+            assert len(imp) == 1 and {k: imp[0][k] for k in ("playerId", "defId", "name", "r", "rarity", "level", "price", "ver")} == {"playerId": 224232, "defId": 0, "name": "Barella", "r": 87, "rarity": -1, "level": "any", "price": 7500, "ver": "Any version"}, imp
             # Add a whole rating: every regular gold of that rating (not Icons, not Heroes known from Gallery Sync)
             xp.evaluate("""() => {
               window.__gxStockReset && window.__gxStockReset();
@@ -1196,20 +1196,72 @@ with sync_playwright() as p:
             sh.locator("input.rt").fill("86"); sh.locator("input.rp").fill("3000")
             sh.locator("button[data-a=addrating]").click()
             xp.wait_for_timeout(400)
-            lst = xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => [p.id, p.price])")
+            lst = xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => [p.defId, p.price])")
             assert sorted(lst) == [[901, 3000], [902, 3000]], lst
-            sh.locator("button[data-del='902']").click()
-            assert xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.id)") == [901]
+            sh.locator("button[data-del='d902']").click()
+            assert xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.defId)") == [901]
             sh.locator("button[data-a=addrating]").click()
             xp.wait_for_timeout(400)
-            assert sorted(xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.id)")) == [901, 902]  # adding the rating again brings it back
+            assert sorted(xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.defId)")) == [901, 902]  # adding the rating again brings it back
             # Remove ones I own: 901 tradeable in the club goes; 902 untradeable stays
             xp.evaluate("""() => { const c = (id, def, tr) => ({ id, definitionId: def, isTradeable: () => tr, isPlayer: () => true });
               window.__gxApi.pageAll = async (fn, label) => (label === 'club' ? [c(51, 901, true), c(52, 902, false)] : []); }""")
             sh.locator("button[data-a=dropowned]").click()
             xp.wait_for_timeout(500)
-            assert xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.id)") == [902]
+            assert xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.defId)") == [902]
             assert "Removed 1 you already own tradeable" in sh.locator(".card").inner_text()
+            # Versions and FUTNEXT-style filters: an exact version, a rarity + quality with no player, any version of a player
+            xp.evaluate("""() => {
+              window.__gxStockReset();
+              localStorage.setItem('gx-stock-v1', JSON.stringify({ price: 7500, skipOwned: false, spend: 0, list: [] }));
+              window.__gxPlayers = [{ id: 70017, r: 73, name: 'Yassine' }];
+              window.__gxApi.marketCards = async () => [{ id: '70017', defId: 70017, playerId: 70017, rating: 73, rareflag: 0 }, { id: '50401665', defId: 50401665, playerId: 70017, rating: 80, rareflag: 3 }, { id: '100733313', defId: 100733313, playerId: 70017, rating: 80, rareflag: 19 }];
+            }""")
+            sh.locator("button[data-a=close]").click(); sh.locator(".fab").click()
+            sh.locator("input.pl").fill("Yassine (73)"); sh.locator("input.pl").dispatch_event("change")
+            sh.locator("select[data-form=ver]").wait_for(timeout=5000)
+            assert sh.locator("select[data-form=ver] option").count() == 4   # any + 3 versions
+            sh.locator("select[data-form=ver]").select_option("50401665")
+            sh.locator("input[data-form=price]").fill("12000"); sh.locator("input[data-form=price]").dispatch_event("change")
+            sh.locator("button[data-a=add]").click()
+            sh.locator("button[data-a=clearpl]").click()
+            sh.locator("select[data-form=rarity]").select_option("3"); sh.locator("select[data-form=level]").select_option("gold")
+            sh.locator("input[data-form=price]").fill("9000"); sh.locator("input[data-form=price]").dispatch_event("change")
+            sh.locator("button[data-a=add]").click()
+            sh.locator("select[data-form=rarity]").select_option("-1"); sh.locator("select[data-form=level]").select_option("any")
+            sh.locator("button[data-a=add]").click()
+            assert "Too broad" in sh.locator(".card").inner_text()
+            sh.locator("input.pl").fill("Yassine (73)"); sh.locator("input.pl").dispatch_event("change")
+            sh.locator("select[data-form=ver]").wait_for(timeout=5000)
+            sh.locator("input[data-form=price]").fill("5000"); sh.locator("input[data-form=price]").dispatch_event("change")
+            sh.locator("button[data-a=add]").click()
+            keys = xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.key + ':' + p.price)")
+            assert keys == ["d50401665:12000", "p0r3qgoldo0:9000", "p70017r-1qanyo0:5000"], keys
+            xp.evaluate("""() => {
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              const card = (id, def, db, rf, r, bin) => ({ id, definitionId: def, databaseId: db, rareflag: rf, rating: r, isTradeable: () => true, isPlayer: () => true,
+                _auction: { tradeId: 'T' + id, buyNowPrice: bin, currentBid: 0, startingBid: 150, expires: 3000 } });
+              const market = [card(81, 50401665, 70017, 3, 80, 11000), card(82, 77777, 123, 3, 85, 8000), card(83, 70017, 70017, 0, 73, 4000)];
+              window.__vk = { crit: [], buys: [] };
+              window.__gxApi.pageAll = async () => [];
+              S.Item.searchTransferMarket = c => {
+                window.__vk.crit.push({ defId: (c.defId || [])[0] || 0, masked: c.maskedDefId || 0, rarities: c.rarities || [], level: c.level || 'any', maxBuy: c.maxBuy });
+                return obs({ success: true, status: 200, data: { items: market.filter(x => (!(c.defId || []).length || x.definitionId === c.defId[0]) && (!c.maskedDefId || x.databaseId === c.maskedDefId)
+                  && (!(c.rarities || []).length || c.rarities.includes(x.rareflag)) && x._auction.buyNowPrice <= c.maxBuy) } });
+              };
+              S.Item.bid = (it, amt) => { window.__vk.buys.push([it.id, amt]); market.splice(market.indexOf(it), 1); return obs({ success: true, status: 200 }); };
+              S.Item.move = () => obs({ success: true, status: 200 });
+            }""")
+            sh.locator("button[data-a=start]").click()
+            for _ in range(300):
+                if xp.evaluate("!!(window.__gxStock.state() && window.__gxStock.state().done)"): break
+                xp.wait_for_timeout(100)
+            vk = xp.evaluate("window.__vk")
+            assert vk["crit"][:3] == [{"defId": 50401665, "masked": 0, "rarities": [], "level": "any", "maxBuy": 12000},
+                                      {"defId": 0, "masked": 0, "rarities": [3], "level": "gold", "maxBuy": 9000},
+                                      {"defId": 0, "masked": 70017, "rarities": [], "level": "any", "maxBuy": 5000}], vk["crit"]
+            assert vk["buys"] == [[81, 11000], [82, 8000], [83, 4000]], vk["buys"]
+            print("ok  stock club versions: picks a player's version (exact card), a rarity + quality with no player, or any version of a player, each searched the way FUTNEXT does (defId / rarities + level / maskedDefId); too-broad entries refused")
             # Swap from the transfer list
             xp.evaluate("""() => {
               const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });

@@ -5268,16 +5268,41 @@ window.GallerySolver = (${solverSrc})(window);
 
   // ---------- the list and settings ----------
   const KEY = "gx-stock-v1";
-  const load = () => { try { return Object.assign({ list: [], price: 7500, skipOwned: true, spend: 0 }, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { return { list: [], price: 7500, skipOwned: true, spend: 0 }; } };
+  // Each list entry is a filter, like a FUTNEXT one: an exact card (defId), or a player (any version, or one
+  // rarity of them), or no player at all (a rarity and/or quality), with an optional rating and a max price.
+  const REG = 0, ANYR = -1;
+  const tierOf = r => (r >= 75 ? "gold" : r >= 65 ? "silver" : "bronze");
+  const rarityName = rf => { if (rf === REG) return "Regular"; try { const t = svc().Localization.localize("item.raretype" + rf); return t && !/raretype/.test(t) ? t : "Rarity " + rf; } catch (_) { return "Rarity " + rf; } };
+  const keyOf = p => (p.defId ? "d" + p.defId : `p${p.playerId || 0}r${p.rarity}q${p.level || "any"}o${p.rating || 0}`);
+  function norm(p) {
+    if (!p || p.key) return p;
+    // entries saved before versions existed: { id, name, r, price } meant the player's regular card
+    const e = { defId: p.id, playerId: p.id, name: p.name, r: p.r, ver: "Regular", rarity: REG, level: "any", rating: 0, price: p.price };
+    e.key = keyOf(e);
+    return e;
+  }
+  // The regular card a club copy would be matched on, for "skip what I own" (0 when it can't be known).
+  const ownedDef = p => p.defId || (p.playerId && (p.rarity === REG || p.rarity === ANYR) ? p.playerId : 0);
+  const load = () => { let s; try { s = Object.assign({ list: [], price: 7500, skipOwned: true, spend: 0 }, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { s = { list: [], price: 7500, skipOwned: true, spend: 0 }; } s.list = s.list.map(norm).filter(Boolean); return s; };
   const save = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (_) {} };
   // A FUTNEXT filters file: { filters: { NAME: { playerData: { id, firstName, lastName, commonName, rating }, criteria: { maxBuy }, baseSetting: { buySetting: { buyPrice } } } } }
+  // Same meaning as in FUTNEXT: the player (any version unless a rarity is set), rarity, quality, max Buy Now.
   function importFutnext(json) {
     const out = [];
     for (const [k, f] of Object.entries((json && json.filters) || {})) {
-      if (!f || !f.playerData || !f.playerData.id) continue;
-      const p = f.playerData;
-      const price = Number((f.criteria && f.criteria.maxBuy) || (f.baseSetting && f.baseSetting.buySetting && f.baseSetting.buySetting.buyPrice) || 0);
-      out.push({ id: Number(p.id), name: p.commonName || [p.firstName, p.lastName].filter(Boolean).join(" ") || k, r: p.rating || 0, price });
+      if (!f || typeof f !== "object" || !f.criteria) continue;
+      const c = f.criteria, pd = f.playerData || null;
+      const price = Number(c.maxBuy || (f.baseSetting && f.baseSetting.buySetting && f.baseSetting.buySetting.buyPrice) || 0);
+      const playerId = Number(c.maskedDefId || (pd && pd.id) || 0);
+      const defId = Array.isArray(c.defId) && c.defId.length ? Number(c.defId[0]) : 0;
+      const rarity = Array.isArray(c.rarities) && c.rarities.length === 1 ? Number(c.rarities[0]) : ANYR;
+      const level = ["bronze", "silver", "gold"].includes(c.level) ? c.level : "any";
+      if (!playerId && !defId && rarity === ANYR && level === "any") continue; // nothing to search on
+      const name = pd ? (pd.commonName || [pd.firstName, pd.lastName].filter(Boolean).join(" ")) : k;
+      const e = { defId, playerId, name: name || k, r: (pd && pd.rating) || 0, rarity, level, rating: 0, price };
+      e.ver = defId ? "This card" : [rarity === ANYR ? (playerId ? "Any version" : "") : rarityName(rarity), level === "any" ? "" : level].filter(Boolean).join(" \u00b7 ");
+      e.key = keyOf(e);
+      out.push(e);
     }
     return out;
   }
@@ -5310,13 +5335,32 @@ window.GallerySolver = (${solverSrc})(window);
   // scans the results from the end (the last listed card), and if someone else gets that one (461), it
   // fires straight away at the next one up from the end, up to 3 tries, still one purchase per search.
   // The panel is redrawn only afterwards.
+  // Does a card from the results match the entry? (EA's search already did most of this; this is the guard.)
+  function fits(p, it) {
+    if (p.defId) return it.definitionId === p.defId;
+    if (p.playerId && it.databaseId !== p.playerId && it.definitionId !== p.playerId) return false;
+    if (p.rarity === REG ? it.rareflag > 1 : p.rarity > 0 && it.rareflag !== p.rarity) return false;
+    if (p.rating && it.rating !== p.rating) return false;
+    if (p.level && p.level !== "any" && it.rating && tierOf(it.rating) !== p.level) return false;
+    return true;
+  }
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const MAX_TRIES = 3;
   function searchAndBuy(p, budget) {
     return new Promise(resolve => {
       const Item = svc().Item;
-      let c = run.crit.get(p.id);
-      if (!c) { c = new UTSearchCriteriaDTO(); c.type = "player"; c.defId = [p.id]; c.maxBuy = p.price; run.crit.set(p.id, c); } // eslint-disable-line no-undef
+      let c = run.crit.get(p.key);
+      if (!c) {
+        c = new UTSearchCriteriaDTO(); c.type = "player"; // eslint-disable-line no-undef
+        if (p.defId) c.defId = [p.defId];
+        else {
+          if (p.playerId) c.maskedDefId = p.playerId; // all of that player's versions
+          if (p.rarity !== ANYR) c.rarities = [p.rarity];
+          if (p.level && p.level !== "any") c.level = p.level;
+        }
+        c.maxBuy = p.price;
+        run.crit.set(p.key, c);
+      }
       c.minBuy = run.minBuy || 0;
       try { Item.clearTransferMarketCache(); } catch (_) {}
       let sreq;
@@ -5327,9 +5371,9 @@ window.GallerySolver = (${solverSrc})(window);
         if (!r || !r.success) return resolve({ r });
         const items = (r.data && r.data.items) || (r.response && r.response.items) || [];
         let tries = 0, firstSent = 0;
-        const ok = it => { const a = it && (it._auction || (it.getAuctionData && it.getAuctionData())); return !!a && it.definitionId === p.id && a.buyNowPrice > 0 && a.buyNowPrice <= p.price && (budget == null || a.buyNowPrice <= budget); };
+        const ok = it => { const a = it && (it._auction || (it.getAuctionData && it.getAuctionData())); return !!a && a.buyNowPrice > 0 && a.buyNowPrice <= p.price && (budget == null || a.buyNowPrice <= budget) && fits(p, it); };
         const next = from => { for (let i = from; i >= 0; i--) if (ok(items[i])) return i; return -1; };
-        const count = () => { let n = 0; for (const it of items) { const a = it && (it._auction || (it.getAuctionData && it.getAuctionData())); if (a && it.definitionId === p.id && a.buyNowPrice > 0 && a.buyNowPrice <= p.price) n++; } return n; };
+        const count = () => { let n = 0; for (const it of items) { const a = it && (it._auction || (it.getAuctionData && it.getAuctionData())); if (a && a.buyNowPrice > 0 && a.buyNowPrice <= p.price && fits(p, it)) n++; } return n; };
         const fire = i => {
           const it = items[i], price = (it._auction || it.getAuctionData()).buyNowPrice;
           tries++;
@@ -5386,13 +5430,13 @@ window.GallerySolver = (${solverSrc})(window);
 
   // Puts a bought card in the club. With an untradeable copy there: swap, and send that copy to SBC storage.
   async function place(it, p) {
-    const P = PILE(), copies = (run.club.get(p.id) || []).filter(c => c.id !== it.id);
+    const P = PILE(), copies = (run.club.get(it.definitionId) || []).filter(c => c.id !== it.id);
     const untradeable = copies.find(c => !is(c, "isTradeable"));
     await sleep(gap(800, 1500));
     if (!copies.length) {
       const r = await observe(svc().Item.move([it], P.CLUB));
       if (!(r && r.success)) throw stop(`Bought ${p.name}, but couldn't move them to your club (status ${errOf(r)}); they're in unassigned. Stopped so nothing piles up there.`);
-      run.club.set(p.id, [it]);
+      run.club.set(it.definitionId, [it]);
       return "sent to your club";
     }
     if (!untradeable) {
@@ -5403,7 +5447,7 @@ window.GallerySolver = (${solverSrc})(window);
     }
     const res = await replaceUntradeable(it, untradeable);
     if (!res.ok) throw stop(`Bought ${p.name}, but ${res.msg}; the new card is in unassigned. Stopped.`);
-    run.club.set(p.id, [it, ...copies.filter(c => c !== untradeable)]);
+    run.club.set(it.definitionId, [it, ...copies.filter(c => c !== untradeable)]);
     return res.msg;
   }
   // Puts a tradeable card in the club in place of its untradeable copy. This is exactly what EA's own Swap
@@ -5479,7 +5523,7 @@ window.GallerySolver = (${solverSrc})(window);
   async function start() {
     if (run && !run.done) return;
     const s = load();
-    const list = s.list.filter(p => p.id && p.price > 0);
+    const list = s.list.filter(p => p.key && p.price > 0);
     run = { done: false, stopped: false, log: [], searches: 0, errors: 0, bought: 0, spent: 0, minBuy: 0, pauseAt: Date.now() + 60e3, crit: new Map(), react: [],
       until: Date.now() + rnd(60, 120) * 60e3, status: {}, s };
     draw();
@@ -5489,9 +5533,9 @@ window.GallerySolver = (${solverSrc})(window);
       run.club = await clubCopies();
       let todo = [];
       for (const p of list) {
-        const mine = (run.club.get(p.id) || []);
-        if (s.skipOwned && mine.some(c => is(c, "isTradeable"))) { run.status[p.id] = "owned"; continue; }
-        run.status[p.id] = "looking";
+        const mine = run.club.get(ownedDef(p)) || [];
+        if (s.skipOwned && mine.some(c => is(c, "isTradeable"))) { run.status[p.key] = "owned"; continue; }
+        run.status[p.key] = "looking";
         todo.push(p);
       }
       log(`Stocking ${todo.length} player${todo.length === 1 ? "" : "s"}${list.length > todo.length ? ` (${list.length - todo.length} skipped: you already own a tradeable copy)` : ""}. Runs until all are bought, for up to ${Math.round((run.until - Date.now()) / 60e3)} min.`);
@@ -5512,7 +5556,7 @@ window.GallerySolver = (${solverSrc})(window);
             continue;
           }
           const it = res.it, price = res.price;
-          run.bought++; run.spent += price; run.status[p.id] = "bought " + fmt(price);
+          run.bought++; run.spent += price; run.status[p.key] = "bought " + fmt(price);
           const where = await place(it, p);
           log(`Bought ${p.name} for ${fmt(price)} (reacted in ${res.react.toFixed(1)} ms${res.tries > 1 ? `, on try ${res.tries}` : ""}): ${where}.`);
           todo = todo.filter(x => x !== p);
@@ -5567,6 +5611,8 @@ window.GallerySolver = (${solverSrc})(window);
     h2{margin:0 0 4px;font-size:20px}.mut{color:#8ea3bd}.small{font-size:12px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}
     .btn{background:#152338;border:1px solid #2a3d5a;color:inherit;border-radius:9px;padding:8px 13px;font:600 13px system-ui,sans-serif;cursor:pointer}
     .btn.pri{background:#22e3c3;color:#04201b;border-color:#22e3c3}.btn.stop{background:#e2524f;border-color:#e2524f;color:#fff}.btn:disabled{opacity:.5;cursor:default}
+    .form{background:#0f1b2e;border:1px solid #1f3049;border-radius:12px;padding:10px;margin-top:12px}
+    select{background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px;font:inherit}
     label{display:flex;gap:8px;align-items:center;background:#101d31;border:1px solid #1f3049;border-radius:8px;padding:8px 10px}
     input{background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px;font:inherit;width:90px}
     table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}td,th{padding:5px 8px;border-bottom:1px solid #1c2b42;text-align:left}th{color:#8ea3bd;font-weight:600}
@@ -5591,12 +5637,13 @@ window.GallerySolver = (${solverSrc})(window);
       const t = e.target.closest("[data-a],[data-del]");
       if (!t) { if (e.target === wrap) closePanel(); return; }
       const s = load();
-      if (t.dataset.del) { s.list = s.list.filter(p => String(p.id) !== t.dataset.del); save(s); draw(); return; }
+      if (t.dataset.del) { s.list = s.list.filter(p => p.key !== t.dataset.del); save(s); draw(); return; }
       const a = t.dataset.a;
       if (a === "close") closePanel();
       else if (a === "start") start();
       else if (a === "stop" && run) { run.stopped = true; log("Stopping\u2026"); }
-      else if (a === "add") addPicked();
+      else if (a === "add") addCard();
+      else if (a === "clearpl") { form.player = null; form.plText = ""; form.versions = []; form.ver = "any"; draw(); }
       else if (a === "addrating") addRating();
       else if (a === "dropowned") dropOwned();
       else if (a === "import") root.querySelector("input[type=file]").click();
@@ -5604,11 +5651,12 @@ window.GallerySolver = (${solverSrc})(window);
       else if (a === "findswaps") findSwaps();
       else if (a === "doswaps") doSwaps();
       else if (a === "stopswaps" && sw) sw.stop = true;
-      else if (a === "setall") { s.list.forEach(p => { p.price = s.price; }); save(s); draw(); }
+      else if (a === "setall") { s.list.forEach(p => { p.price = form.price || s.price; }); save(s); draw(); }
     });
     wrap.addEventListener("input", async e => {
       const t = e.target;
       if (!t.classList.contains("pl")) return;
+      form.plText = t.value;
       const q = t.value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
       const all = await playerIndex();
       const dl = root.querySelector("#gx-stock-pl");
@@ -5620,14 +5668,22 @@ window.GallerySolver = (${solverSrc})(window);
       if (t.type === "file" && t.files && t.files[0]) {
         try {
           const added = importFutnext(JSON.parse(await t.files[0].text()));
-          for (const p of added) { const i = s.list.findIndex(x => x.id === p.id); if (i >= 0) s.list[i] = p; else s.list.push(p); }
+          for (const p of added) { const i = s.list.findIndex(x => x.key === p.key); if (i >= 0) s.list[i] = p; else s.list.push(p); }
           save(s); draw();
-          flash(`Imported ${added.length} player${added.length === 1 ? "" : "s"}.`);
+          flash(`Imported ${added.length} filter${added.length === 1 ? "" : "s"}.`);
         } catch (err) { flash("Couldn't read that file: " + (err.message || err)); }
         t.value = "";
         return;
       }
-      if (t.dataset.price) { const p = s.list.find(x => String(x.id) === t.dataset.price); if (p) p.price = Number(t.value) || 0; save(s); return; }
+      if (t.dataset.price) { const p = s.list.find(x => x.key === t.dataset.price); if (p) p.price = Number(t.value) || 0; save(s); return; }
+      if (t.classList.contains("pl")) { pickPlayer(t.value); return; }
+      if (t.dataset.form) {
+        const k = t.dataset.form;
+        form[k] = k === "rarity" ? Number(t.value) : k === "rating" || k === "price" ? Number(t.value) || 0 : t.value;
+        if (k === "price") { s.price = form.price; save(s); }
+        if (k === "ver") draw();
+        return;
+      }
       if (t.dataset.f === "skipOwned") s.skipOwned = t.checked;
       else if (t.dataset.f) s[t.dataset.f] = Number(t.value) || 0;
       save(s);
@@ -5636,13 +5692,45 @@ window.GallerySolver = (${solverSrc})(window);
   const confirmClear = () => true;
   let flashMsg = "";
   function flash(m) { flashMsg = m; draw(); setTimeout(() => { if (flashMsg === m) { flashMsg = ""; draw(); } }, 4000); }
-  async function addPicked() {
-    const box = root.querySelector("input.pl"), s = load();
-    const hit = (await playerIndex()).find(p => labelOf(p) === box.value);
-    if (!hit) { flash("Pick a player from the suggestions."); return; }
-    const i = s.list.findIndex(x => x.id === hit.id), row = { id: hit.id, name: hit.name, r: hit.r, price: s.price };
-    if (i >= 0) s.list[i] = row; else s.list.push(row);
-    save(s); box.value = ""; draw();
+  // The add form, like a FUTNEXT filter: player (optional), version, quality, rarity, rating, max Buy Now.
+  const form = { player: null, plText: "", versions: [], ver: "any", level: "any", rarity: ANYR, rating: 0, price: 0 };
+  let rarityOpts = null;
+  async function cardList() { try { return (A().marketCards && (await A().marketCards())) || []; } catch (_) { return []; } }
+  async function loadRarities() {
+    if (rarityOpts) return rarityOpts;
+    const seen = new Set();
+    for (const c of await cardList()) if (c.rareflag > 1) seen.add(c.rareflag);
+    rarityOpts = [...seen].map(rf => ({ rf, name: rarityName(rf) })).sort((a, b) => a.name.localeCompare(b.name));
+    return rarityOpts;
+  }
+  async function pickPlayer(text) {
+    form.plText = text;
+    const hit = (await playerIndex()).find(p => labelOf(p) === text);
+    if (!hit) return;
+    form.player = hit; form.ver = "any";
+    const vers = (await cardList()).filter(c => Number(c.playerId) === Number(hit.id) && (c.defId || c.id));
+    form.versions = (vers.length ? vers.map(c => ({ defId: Number(c.defId || c.id), r: c.rating, rf: c.rareflag || 0 })) : [{ defId: hit.id, r: hit.r, rf: REG }])
+      .sort((a, b) => b.r - a.r || a.rf - b.rf)
+      .map(v => Object.assign(v, { label: `${v.rf <= 1 ? "Regular" : rarityName(v.rf)} ${v.r}` }));
+    form.synced = vers.length > 0;
+    draw();
+  }
+  function addCard() {
+    const s = load(), pl = form.player, price = form.price || s.price;
+    const v = pl && form.ver !== "any" ? form.versions.find(x => String(x.defId) === String(form.ver)) : null;
+    if (!pl && form.plText.trim()) { flash("Pick the player from the suggestions (or clear the box for any player)."); return; }
+    if (!pl && form.rarity === ANYR && form.level === "any") { flash("Too broad: choose a player, a rarity or a quality."); return; }
+    if (!v && form.rating && form.level !== "any" && tierOf(form.rating) !== form.level) { flash(`A ${form.rating} is ${tierOf(form.rating)}, not ${form.level}.`); return; }
+    if (!(price > 0)) { flash("Set a max Buy Now price."); return; }
+    const e = v
+      ? { defId: v.defId, playerId: pl.id, name: pl.name, r: v.r, ver: v.label, rarity: v.rf <= 1 ? REG : v.rf, level: "any", rating: 0, price }
+      : { defId: 0, playerId: pl ? pl.id : 0, name: pl ? pl.name : "Any card", r: form.rating || 0, rarity: form.rarity, level: form.level, rating: form.rating || 0, price,
+          ver: [form.rarity === ANYR ? (pl ? "Any version" : "") : rarityName(form.rarity), form.level === "any" ? "" : form.level, form.rating ? `rated ${form.rating}` : ""].filter(Boolean).join(" \u00b7 ") };
+    e.key = keyOf(e);
+    const i = s.list.findIndex(x => x.key === e.key);
+    if (i >= 0) s.list[i] = e; else s.list.push(e);
+    save(s);
+    flash(`${i >= 0 ? "Updated" : "Added"}: ${e.name}${e.ver ? " \u00b7 " + e.ver : ""} up to ${fmt(price)}.`);
   }
   async function addRating() {
     const s = load(), rating = Number(root.querySelector("input.rt").value), price = Number(root.querySelector("input.rp").value) || s.price;
@@ -5651,7 +5739,9 @@ window.GallerySolver = (${solverSrc})(window);
     if (!players.length) { flash(`Couldn't find any ${rating}-rated gold players (EA's player list may not have loaded yet; open the Transfer Market once).`); return; }
     let added = 0;
     for (const p of players) {
-      const row = { id: p.id, name: p.name, r: p.r, price }, i = s.list.findIndex(x => x.id === p.id);
+      const row = { defId: p.id, playerId: p.id, name: p.name, r: p.r, ver: "Regular", rarity: REG, level: "any", rating: 0, price };
+      row.key = keyOf(row);
+      const i = s.list.findIndex(x => x.key === row.key);
       if (i >= 0) s.list[i] = row; else { s.list.push(row); added++; }
     }
     s.list.sort((a, b) => (b.r - a.r) || a.name.localeCompare(b.name));
@@ -5666,7 +5756,7 @@ window.GallerySolver = (${solverSrc})(window);
     checking = true; flash("Checking your club\u2026");
     try {
       const club = await clubCopies(), s = load();
-      const owned = s.list.filter(p => (club.get(p.id) || []).some(c => is(c, "isTradeable")));
+      const owned = s.list.filter(p => ownedDef(p) && (club.get(ownedDef(p)) || []).some(c => is(c, "isTradeable")));
       s.list = s.list.filter(p => !owned.includes(p));
       save(s);
       flash(owned.length ? `Removed ${owned.length} you already own tradeable: ${owned.map(p => p.name).join(", ")}.` : "None of these are in your club as tradeable cards.");
@@ -5704,13 +5794,28 @@ window.GallerySolver = (${solverSrc})(window);
       if (v.startsWith("bought")) return `<span class="tag ok">${esc(v)}</span>`;
       return `<span class="tag">${esc(v)}</span>`;
     };
-    const rows = s.list.map(p => `<tr><td>${esc(p.name)}</td><td>${p.r || ""}</td><td><input type="number" data-price="${p.id}" value="${p.price}" step="50" min="200" ${going ? "disabled" : ""}></td><td>${st(p.id)}</td><td>${going ? "" : `<button class="x" data-del="${p.id}" title="Remove ${esc(p.name)}">\u2715 remove</button>`}</td></tr>`).join("");
+    const rows = s.list.map(p => `<tr><td>${esc(p.name)}</td><td>${p.ver ? `<span class="tag">${esc(p.ver)}</span>` : ""}</td><td>${p.r || ""}</td><td><input type="number" data-price="${esc(p.key)}" value="${p.price}" step="50" min="200" ${going ? "disabled" : ""}></td><td>${st(p.key)}</td><td>${going ? "" : `<button class="x" data-del="${esc(p.key)}" title="Remove ${esc(p.name)}">\u2715 remove</button>`}</td></tr>`).join("");
+    if (!form.price) form.price = s.price;
+    if (!rarityOpts) loadRarities().then(() => draw());
+    const dis = going ? "disabled" : "", ver = form.player && form.ver !== "any";
+    const opt = (v, cur, label) => `<option value="${esc(v)}" ${String(v) === String(cur) ? "selected" : ""}>${esc(label)}</option>`;
     wrap.innerHTML = `<div class="card">
-      <div class="row"><div><h2>Stock club</h2><div class="mut small">Buys one of each player on the list at or below its price (Buy Now), the moment one shows up; with several, it goes for the last one listed. Each goes into your club; if you have an untradeable copy, that copy goes to SBC storage and the new card takes its place.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
-      <div class="row" style="margin-top:12px">
-        <label style="flex:1">Player <input type="text" class="pl" list="gx-stock-pl" placeholder="type a name" style="flex:1;width:auto" ${going ? "disabled" : ""}><datalist id="gx-stock-pl"></datalist></label>
-        <label>Price <input type="number" data-f="price" value="${s.price}" step="50" min="200" ${going ? "disabled" : ""}></label>
-        <button class="btn" data-a="add" ${going ? "disabled" : ""}>Add</button>
+      <div class="row"><div><h2>Stock club</h2><div class="mut small">Buys one card for each entry on the list at or below its max Buy Now, the moment one shows up; with several, it goes for the last one listed. An entry can be an exact version, any version of a player, one rarity of a player, or (with no player) a rarity and/or quality. Each goes into your club; if you have an untradeable copy, that copy goes to SBC storage and the new card takes its place.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
+      <div class="form">
+        <div class="row">
+          <label style="flex:1">Player <input type="text" class="pl" list="gx-stock-pl" placeholder="any player (optional)" value="${esc(form.player ? labelOf(form.player) : form.plText)}" style="flex:1;width:auto" ${dis}><datalist id="gx-stock-pl"></datalist></label>
+          ${form.player || form.plText ? `<button class="x" data-a="clearpl" title="Clear the player" ${dis}>\u2715</button>` : ""}
+          ${form.player ? `<label>Version <select data-form="ver" ${dis}>${opt("any", form.ver, "Any version")}${form.versions.map(v => opt(v.defId, form.ver, v.label)).join("")}</select></label>` : ""}
+        </div>
+        ${form.player && !form.synced ? '<div class="mut small">Only the regular card is listed: run Gallery Sync in this browser to see every version.</div>' : ""}
+        <div class="row" style="margin-top:8px">
+          <label>Quality <select data-form="level" ${dis || (ver ? "disabled" : "")}>${opt("any", form.level, "Any")}${opt("gold", form.level, "Gold")}${opt("silver", form.level, "Silver")}${opt("bronze", form.level, "Bronze")}</select></label>
+          <label>Rarity <select data-form="rarity" ${dis || (ver ? "disabled" : "")}>${opt(ANYR, form.rarity, "Any")}${opt(REG, form.rarity, "Regular")}${(rarityOpts || []).map(r => opt(r.rf, form.rarity, r.name)).join("")}</select></label>
+          <label>Rating <input type="number" data-form="rating" value="${form.rating || ""}" min="40" max="99" placeholder="any" style="width:60px" ${dis || (ver ? "disabled" : "")}></label>
+          <label>Max Buy Now <input type="number" data-form="price" value="${form.price}" step="50" min="200" ${dis}></label>
+          <button class="btn pri" data-a="add" ${dis}>Add card</button>
+        </div>
+        ${!form.player && form.rating ? '<div class="mut small">Without a player, EA can\'t search by rating: the rating only filters what comes back, so set a rarity or quality too.</div>' : ""}
       </div>
       <div class="row" style="margin-top:8px">
         <label>All gold fodder rated <input type="number" class="rt" min="75" max="99" value="${s.lastRating || 87}" style="width:60px" ${going ? "disabled" : ""}></label>
@@ -5719,12 +5824,12 @@ window.GallerySolver = (${solverSrc})(window);
       </div>
       <div class="row" style="margin-top:8px">
         <button class="btn" data-a="import" ${going ? "disabled" : ""}>Import FUTNEXT filters\u2026</button><input type="file" accept=".json,application/json" hidden>
-        <button class="btn" data-a="setall" ${going || !s.list.length ? "disabled" : ""}>Set all prices to ${fmt(s.price)}</button>
+        <button class="btn" data-a="setall" ${going || !s.list.length ? "disabled" : ""}>Set all prices to ${fmt(form.price || s.price)}</button>
         <button class="btn" data-a="dropowned" ${going || !s.list.length ? "disabled" : ""}>Remove ones I own (tradeable)</button>
         <button class="btn" data-a="clear" ${going || !s.list.length ? "disabled" : ""}>Clear list</button>
         <span class="mut small">${esc(flashMsg)}</span>
       </div>
-      ${s.list.length ? `<table><tr><th>Player</th><th>OVR</th><th>Max price</th><th>This run</th><th></th></tr>${rows}</table>` : '<div class="mut small" style="margin-top:10px">No players yet. Add some, or import a FUTNEXT filters file.</div>'}
+      ${s.list.length ? `<table><tr><th>Card</th><th>Version / filters</th><th>OVR</th><th>Max Buy Now</th><th>This run</th><th></th></tr>${rows}</table>` : '<div class="mut small" style="margin-top:10px">Nothing on the list yet. Add a card, a whole rating, or import a FUTNEXT filters file.</div>'}
       <div class="row" style="margin-top:12px">
         <label><input type="checkbox" data-f="skipOwned" ${s.skipOwned ? "checked" : ""} ${going ? "disabled" : ""} style="width:auto"> Skip players I already own a tradeable copy of</label>
         <label>Spend limit <input type="number" data-f="spend" value="${s.spend}" step="1000" min="0" ${going ? "disabled" : ""}> (0 = none)</label>
