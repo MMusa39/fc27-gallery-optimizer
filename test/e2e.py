@@ -1215,7 +1215,7 @@ with sync_playwright() as p:
               window.__gxStockReset();
               localStorage.setItem('gx-stock-v1', JSON.stringify({ price: 7500, skipOwned: false, spend: 0, list: [] }));
               window.__gxPlayers = [{ id: 70017, r: 73, name: 'Yassine' }];
-              window.__gxApi.marketCards = async () => [{ id: '70017', defId: 70017, playerId: 70017, rating: 73, rareflag: 0 }, { id: '50401665', defId: 50401665, playerId: 70017, rating: 80, rareflag: 3 }, { id: '100733313', defId: 100733313, playerId: 70017, rating: 80, rareflag: 19 }];
+              window.__gxApi.marketCards = async () => [{ id: '50401665', defId: 50401665, playerId: 70017, rating: 80, rareflag: 3 }, { id: '100733313', defId: 100733313, playerId: 70017, rating: 80, rareflag: 19 }];
             }""")
             sh.locator("button[data-a=close]").click(); sh.locator(".fab").click()
             sh.locator("input.pl").fill("Yassine (73)"); sh.locator("input.pl").dispatch_event("change")

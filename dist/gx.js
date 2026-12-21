@@ -5709,7 +5709,10 @@ window.GallerySolver = (${solverSrc})(window);
     if (!hit) return;
     form.player = hit; form.ver = "any";
     const vers = (await cardList()).filter(c => Number(c.playerId) === Number(hit.id) && (c.defId || c.id));
-    form.versions = (vers.length ? vers.map(c => ({ defId: Number(c.defId || c.id), r: c.rating, rf: c.rareflag || 0 })) : [{ defId: hit.id, r: hit.r, rf: REG }])
+    const list = vers.map(c => ({ defId: Number(c.defId || c.id), r: c.rating, rf: c.rareflag || 0 }));
+    // the regular card is always there (EA's player list has it), even when the synced card list lacks it
+    if (!list.some(v => v.defId === Number(hit.id))) list.push({ defId: Number(hit.id), r: hit.r, rf: REG });
+    form.versions = list
       .sort((a, b) => b.r - a.r || a.rf - b.rf)
       .map(v => Object.assign(v, { label: `${v.rf <= 1 ? "Regular" : rarityName(v.rf)} ${v.r}` }));
     form.synced = vers.length > 0;
