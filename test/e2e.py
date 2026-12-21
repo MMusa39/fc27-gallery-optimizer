@@ -1215,13 +1215,14 @@ with sync_playwright() as p:
               window.__gxStockReset();
               localStorage.setItem('gx-stock-v1', JSON.stringify({ price: 7500, skipOwned: false, spend: 0, list: [] }));
               window.__gxPlayers = [{ id: 70017, r: 73, name: 'Yassine' }];
-              window.__gxApi.marketCards = async () => [{ id: '50401665', defId: 50401665, playerId: 70017, rating: 80, rareflag: 3 }, { id: '100733313', defId: 100733313, playerId: 70017, rating: 80, rareflag: 19 }];
+              window.__gxApi.marketCards = async () => [{ id: '50401665', defId: 50401665, playerId: 70017, rating: 80, rareflag: 3 }, { id: '67178881', defId: 67178881, playerId: 70017, rating: 80, rareflag: 3 }, { id: '100733313', defId: 100733313, playerId: 70017, rating: 80, rareflag: 19 }];
             }""")
             sh.locator("button[data-a=close]").click(); sh.locator(".fab").click()
             sh.locator("input.pl").fill("Yassine (73)"); sh.locator("input.pl").dispatch_event("change")
             sh.locator("select[data-form=ver]").wait_for(timeout=5000)
-            assert sh.locator("select[data-form=ver] option").count() == 4   # any + 3 versions
-            sh.locator("select[data-form=ver]").select_option("50401665")
+            assert sh.locator("select[data-form=ver] option").count() == 4   # any + regular + TOTW (2 cards, one choice) + FUT Champions
+            assert "2 cards" in sh.locator("select[data-form=ver]").inner_text()
+            sh.locator("select[data-form=ver]").select_option("r3")
             sh.locator("input[data-form=price]").fill("12000"); sh.locator("input[data-form=price]").dispatch_event("change")
             sh.locator("button[data-a=add]").click()
             sh.locator("button[data-a=clearpl]").click()
@@ -1236,12 +1237,12 @@ with sync_playwright() as p:
             sh.locator("input[data-form=price]").fill("5000"); sh.locator("input[data-form=price]").dispatch_event("change")
             sh.locator("button[data-a=add]").click()
             keys = xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.key + ':' + p.price)")
-            assert keys == ["d50401665:12000", "p0r3qgoldo0:9000", "p70017r-1qanyo0:5000"], keys
+            assert keys == ["p70017r3qanyo0:12000", "p0r3qgoldo0:9000", "p70017r-1qanyo0:5000"], keys
             xp.evaluate("""() => {
               const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
               const card = (id, def, db, rf, r, bin) => ({ id, definitionId: def, databaseId: db, rareflag: rf, rating: r, isTradeable: () => true, isPlayer: () => true,
                 _auction: { tradeId: 'T' + id, buyNowPrice: bin, currentBid: 0, startingBid: 150, expires: 3000 } });
-              const market = [card(81, 50401665, 70017, 3, 80, 11000), card(82, 77777, 123, 3, 85, 8000), card(83, 70017, 70017, 0, 73, 4000)];
+              const market = [card(81, 67178881, 70017, 3, 80, 11000), card(82, 77777, 123, 3, 85, 8000), card(83, 70017, 70017, 0, 73, 4000)];  // 81 is the second TOTW card
               window.__vk = { crit: [], buys: [] };
               window.__gxApi.pageAll = async () => [];
               S.Item.searchTransferMarket = c => {
@@ -1257,11 +1258,11 @@ with sync_playwright() as p:
                 if xp.evaluate("!!(window.__gxStock.state() && window.__gxStock.state().done)"): break
                 xp.wait_for_timeout(100)
             vk = xp.evaluate("window.__vk")
-            assert vk["crit"][:3] == [{"defId": 50401665, "masked": 0, "rarities": [], "level": "any", "maxBuy": 12000},
+            assert vk["crit"][:3] == [{"defId": 0, "masked": 70017, "rarities": [3], "level": "any", "maxBuy": 12000},
                                       {"defId": 0, "masked": 0, "rarities": [3], "level": "gold", "maxBuy": 9000},
                                       {"defId": 0, "masked": 70017, "rarities": [], "level": "any", "maxBuy": 5000}], vk["crit"]
             assert vk["buys"] == [[81, 11000], [82, 8000], [83, 4000]], vk["buys"]
-            print("ok  stock club versions: picks a player's version (exact card), a rarity + quality with no player, or any version of a player, each searched the way FUTNEXT does (defId / rarities + level / maskedDefId); too-broad entries refused")
+            print("ok  stock club versions: picks a player's version (one choice per rarity, covering every card of it in one search), a rarity + quality with no player, or any version of a player, each searched the way FUTNEXT does (defId / rarities + level / maskedDefId); too-broad entries refused")
             # Swap from the transfer list
             xp.evaluate("""() => {
               const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });

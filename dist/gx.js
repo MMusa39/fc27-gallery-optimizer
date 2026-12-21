@@ -5712,21 +5712,26 @@ window.GallerySolver = (${solverSrc})(window);
     const list = vers.map(c => ({ defId: Number(c.defId || c.id), r: c.rating, rf: c.rareflag || 0 }));
     // the regular card is always there (EA's player list has it), even when the synced card list lacks it
     if (!list.some(v => v.defId === Number(hit.id))) list.push({ defId: Number(hit.id), r: hit.r, rf: REG });
-    form.versions = list
-      .sort((a, b) => b.r - a.r || a.rf - b.rf)
-      .map(v => Object.assign(v, { label: `${v.rf <= 1 ? "Regular" : rarityName(v.rf)} ${v.r}` }));
+    // One choice per rarity: every card of that rarity is covered, still in a single search per pass
+    // (one card: its exact id; several, e.g. two Thunderstruck: the player + that rarity).
+    const groups = new Map();
+    for (const v of list) { const rf = v.rf <= 1 ? REG : v.rf; if (!groups.has(rf)) groups.set(rf, []); groups.get(rf).push(v); }
+    form.versions = [...groups].map(([rf, vs]) => {
+      const r = Math.max(...vs.map(v => v.r || 0)), n = vs.length;
+      return { value: "r" + rf, rf, r, n, defId: n === 1 ? vs[0].defId : 0, label: `${rf === REG ? "Regular" : rarityName(rf)} ${r}${n > 1 ? ` \u00b7 ${n} cards` : ""}` };
+    }).sort((a, b) => b.r - a.r || a.rf - b.rf);
     form.synced = vers.length > 0;
     draw();
   }
   function addCard() {
     const s = load(), pl = form.player, price = form.price || s.price;
-    const v = pl && form.ver !== "any" ? form.versions.find(x => String(x.defId) === String(form.ver)) : null;
+    const v = pl && form.ver !== "any" ? form.versions.find(x => x.value === form.ver) : null;
     if (!pl && form.plText.trim()) { flash("Pick the player from the suggestions (or clear the box for any player)."); return; }
     if (!pl && form.rarity === ANYR && form.level === "any") { flash("Too broad: choose a player, a rarity or a quality."); return; }
     if (!v && form.rating && form.level !== "any" && tierOf(form.rating) !== form.level) { flash(`A ${form.rating} is ${tierOf(form.rating)}, not ${form.level}.`); return; }
     if (!(price > 0)) { flash("Set a max Buy Now price."); return; }
     const e = v
-      ? { defId: v.defId, playerId: pl.id, name: pl.name, r: v.r, ver: v.label, rarity: v.rf <= 1 ? REG : v.rf, level: "any", rating: 0, price }
+      ? { defId: v.defId, playerId: pl.id, name: pl.name, r: v.r, ver: v.label, rarity: v.rf, level: "any", rating: 0, price }
       : { defId: 0, playerId: pl ? pl.id : 0, name: pl ? pl.name : "Any card", r: form.rating || 0, rarity: form.rarity, level: form.level, rating: form.rating || 0, price,
           ver: [form.rarity === ANYR ? (pl ? "Any version" : "") : rarityName(form.rarity), form.level === "any" ? "" : form.level, form.rating ? `rated ${form.rating}` : ""].filter(Boolean).join(" \u00b7 ") };
     e.key = keyOf(e);
@@ -5808,7 +5813,7 @@ window.GallerySolver = (${solverSrc})(window);
         <div class="row">
           <label style="flex:1">Player <input type="text" class="pl" list="gx-stock-pl" placeholder="any player (optional)" value="${esc(form.player ? labelOf(form.player) : form.plText)}" style="flex:1;width:auto" ${dis}><datalist id="gx-stock-pl"></datalist></label>
           ${form.player || form.plText ? `<button class="x" data-a="clearpl" title="Clear the player" ${dis}>\u2715</button>` : ""}
-          ${form.player ? `<label>Version <select data-form="ver" ${dis}>${opt("any", form.ver, "Any version")}${form.versions.map(v => opt(v.defId, form.ver, v.label)).join("")}</select></label>` : ""}
+          ${form.player ? `<label>Version <select data-form="ver" ${dis}>${opt("any", form.ver, "Any version")}${form.versions.map(v => opt(v.value, form.ver, v.label)).join("")}</select></label>` : ""}
         </div>
         ${form.player && !form.synced ? '<div class="mut small">Only the regular card is listed: run Gallery Sync in this browser to see every version.</div>' : ""}
         <div class="row" style="margin-top:8px">
