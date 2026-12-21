@@ -89,49 +89,91 @@
   // ---------- the run ----------
   let run = null;
   const stop = msg => Object.assign(new Error(msg), { stop: true });
-  const log = m => { if (!run) return; run.log.unshift(new Date().toLocaleTimeString() + "  " + m); run.log.length = Math.min(run.log.length, 120); draw(); };
+  // Redraws are batched to the next frame so they never sit in front of a purchase.
+  let drawQueued = false;
+  const redraw = () => { if (drawQueued) return; drawQueued = true; (window.requestAnimationFrame || (f => setTimeout(f, 16)))(() => { drawQueued = false; draw(); }); };
+  const log = m => { if (!run) return; run.log.unshift(new Date().toLocaleTimeString() + "  " + m); run.log.length = Math.min(run.log.length, 120); redraw(); };
 
   // One market search for a player, Buy Now at or below the price. The minimum Buy Now steps up 0 -> 700 and
   // back on each search (as FUTNEXT's "random min buy" does) so EA doesn't hand back a cached result.
-  async function searchFor(p) {
+  // ---------- the hot path ----------
+  // Every millisecond between EA's results arriving and the purchase request leaving counts, so the purchase
+  // is sent from inside EA's own search callback: no promise hops, no screen redraw, no logging first. It
+  // scans the results from the end (the last listed card), and if someone else gets that one (461), it
+  // fires straight away at the next one up from the end, up to 3 tries, still one purchase per search.
+  // The panel is redrawn only afterwards.
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  const MAX_TRIES = 3;
+  function searchAndBuy(p, budget) {
+    return new Promise(resolve => {
+      const Item = svc().Item;
+      let c = run.crit.get(p.id);
+      if (!c) { c = new UTSearchCriteriaDTO(); c.type = "player"; c.defId = [p.id]; c.maxBuy = p.price; run.crit.set(p.id, c); } // eslint-disable-line no-undef
+      c.minBuy = run.minBuy || 0;
+      try { Item.clearTransferMarketCache(); } catch (_) {}
+      let sreq;
+      try { sreq = Item.searchTransferMarket(c, 1); } catch (e) { return resolve({ r: { success: false, status: "error: " + (e.message || e) } }); }
+      sreq.observe(window, (obs, r) => {
+        obs.unobserve(window);
+        const tRes = now();
+        if (!r || !r.success) return resolve({ r });
+        const items = (r.data && r.data.items) || (r.response && r.response.items) || [];
+        let tries = 0, firstSent = 0;
+        const ok = it => { const a = it && (it._auction || (it.getAuctionData && it.getAuctionData())); return !!a && it.definitionId === p.id && a.buyNowPrice > 0 && a.buyNowPrice <= p.price && (budget == null || a.buyNowPrice <= budget); };
+        const next = from => { for (let i = from; i >= 0; i--) if (ok(items[i])) return i; return -1; };
+        const count = () => { let n = 0; for (const it of items) { const a = it && (it._auction || (it.getAuctionData && it.getAuctionData())); if (a && it.definitionId === p.id && a.buyNowPrice > 0 && a.buyNowPrice <= p.price) n++; } return n; };
+        const fire = i => {
+          const it = items[i], price = (it._auction || it.getAuctionData()).buyNowPrice;
+          tries++;
+          if (!firstSent) firstSent = now();
+          let req;
+          try { req = Item.bid(it, price); } catch (e) { return resolve({ r, code: "error: " + (e.message || e), price, found: count(), tries, react: firstSent - tRes }); }
+          req.observe(window, (o2, b) => { // a bid at the Buy Now price buys it
+            o2.unobserve(window);
+            if (b && b.success) return resolve({ r, it, price, found: count(), tries, react: firstSent - tRes });
+            const code = errOf(b);
+            if (code === LOST && tries < MAX_TRIES) { const k = next(i - 1); if (k >= 0) return fire(k); }
+            resolve({ r, lost: code === LOST, code, price, found: count(), tries, react: firstSent - tRes });
+          });
+        };
+        const k = next(items.length - 1);
+        if (k < 0) return resolve({ r, found: count() });
+        fire(k);
+      });
+    });
+  }
+
+  // Waits for the next search slot, then searches one player and buys if there's a card.
+  async function searchFor(p, budget) {
     if (Date.now() >= run.pauseAt) {
       log(`Pausing 15 seconds (every minute).`);
       await sleep(gap(15000, 15000));
       run.pauseAt = Date.now() + 60e3;
-      if (run.stopped) return [];
+      if (run.stopped) return null;
     }
     await sleep(gap(2000, 2000));
-    if (run.stopped) return [];
+    if (run.stopped) return null;
     run.minBuy = nextStep(run.minBuy) > 700 || nextStep(run.minBuy) >= p.price ? 0 : nextStep(run.minBuy);
-    const c = new UTSearchCriteriaDTO(); // eslint-disable-line no-undef
-    c.type = "player"; c.defId = [p.id]; c.maxBuy = p.price;
-    if (run.minBuy) c.minBuy = run.minBuy;
-    try { svc().Item.clearTransferMarketCache(); } catch (_) {}
-    const r = await observe(svc().Item.searchTransferMarket(c, 1));
+    const res = await searchAndBuy(p, budget);
     run.searches++; run.last = p.name;
+    const r = res.r;
     if (!r || !r.success) {
       const code = errOf(r);
       if (STOP_ON[code]) throw stop(`Stopped: ${STOP_ON[code]}.`);
       if (++run.errors >= 3) throw stop(`EA keeps refusing searches (status ${code}). Stopped.`);
       log(`Search refused (status ${code}).`);
-      return [];
+      return null;
     }
-    run.errors = 0;
-    const hits = itemsOf(r).filter(it => it.definitionId === p.id && (auction(it) || {}).buyNowPrice > 0 && auction(it).buyNowPrice <= p.price);
-    run.lastFound = hits.length;
-    draw(); // the search count and the last player searched update after every search
-    return hits;
-  }
-
-  async function buy(it, price) {
-    const r = await observe(svc().Item.bid(it, price)); // no wait: buy the moment it shows up // a bid at the Buy Now price buys it
-    if (r && r.success) return true;
-    const code = errOf(r);
-    if (STOP_ON[code]) throw stop(`Stopped: ${STOP_ON[code]}.`);
-    if (code === LOST) return false;
-    if (++run.errors >= 3) throw stop(`EA keeps refusing purchases (status ${code}). Stopped.`);
-    log(`Purchase refused (status ${code}).`);
-    return false;
+    run.lastFound = res.found || 0;
+    if (res.react != null) { run.react.push(res.react); if (run.react.length > 50) run.react.shift(); }
+    if (res.it) { run.errors = 0; return res; }
+    if (res.code && !res.lost) {
+      if (STOP_ON[res.code]) throw stop(`Stopped: ${STOP_ON[res.code]}.`);
+      if (++run.errors >= 3) throw stop(`EA keeps refusing purchases (status ${res.code}). Stopped.`);
+      log(`Purchase refused (status ${res.code}).`);
+    } else run.errors = 0;
+    redraw();
+    return res;
   }
 
   // Puts a bought card in the club. With an untradeable copy there: swap, and send that copy to SBC storage.
@@ -230,7 +272,7 @@
     if (run && !run.done) return;
     const s = load();
     const list = s.list.filter(p => p.id && p.price > 0);
-    run = { done: false, stopped: false, log: [], searches: 0, errors: 0, bought: 0, spent: 0, minBuy: 0, pauseAt: Date.now() + 60e3,
+    run = { done: false, stopped: false, log: [], searches: 0, errors: 0, bought: 0, spent: 0, minBuy: 0, pauseAt: Date.now() + 60e3, crit: new Map(), react: [],
       until: Date.now() + rnd(60, 120) * 60e3, status: {}, s };
     draw();
     try {
@@ -253,16 +295,18 @@
         for (const p of todo.slice()) {
           if (run.stopped) break;
           if (s.spend > 0 && run.spent >= s.spend) throw stop(`Reached your spend limit of ${fmt(s.spend)}.`);
-          const found = await searchFor(p);
+          const res = await searchFor(p, s.spend > 0 ? s.spend - run.spent : null);
           if (run.stopped) break;
-          if (!found.length) continue;
-          const it = found[found.length - 1]; // several at or under the price: go for the last one listed
-          const price = auction(it).buyNowPrice;
-          if (s.spend > 0 && run.spent + price > s.spend) { log(`${p.name} is ${fmt(price)}, which would pass your spend limit; skipping for now.`); continue; }
-          if (!(await buy(it, price))) { log(`Missed ${p.name} at ${fmt(price)} (someone was quicker).`); continue; }
+          if (!res || !res.found) continue;
+          if (!res.it) {
+            if (res.lost) log(`Missed ${p.name} at ${fmt(res.price)}: someone was quicker${res.tries > 1 ? ` on all ${res.tries} cards tried` : ""} (reacted in ${res.react.toFixed(1)} ms).`);
+            else if (!res.tries) log(`${p.name} is listed, but buying would pass your spend limit; skipping for now.`);
+            continue;
+          }
+          const it = res.it, price = res.price;
           run.bought++; run.spent += price; run.status[p.id] = "bought " + fmt(price);
           const where = await place(it, p);
-          log(`Bought ${p.name} for ${fmt(price)}: ${where}.`);
+          log(`Bought ${p.name} for ${fmt(price)} (reacted in ${res.react.toFixed(1)} ms${res.tries > 1 ? `, on try ${res.tries}` : ""}): ${where}.`);
           todo = todo.filter(x => x !== p);
           draw();
         }
@@ -478,7 +522,7 @@
         <label>Spend limit <input type="number" data-f="spend" value="${s.spend}" step="1000" min="0" ${going ? "disabled" : ""}> (0 = none)</label>
       </div>
       <div class="note">This buys cards with your coins. 2 s between searches with a 15 s pause every minute, one buy per search, bought with no delay; it stops at the first 401, 429, 458 (captcha), 470 (coins), 494, 512 or 521 from EA, or after a run of 60\u2013120 min. EA doesn't allow automated trading and watches for it.</div>
-      ${run ? `<div class="row" style="margin-top:10px"><span>Bought <b>${run.bought}</b></span><span>Spent <b>${fmt(run.spent)}</b></span><span>Searches <b>${run.searches}</b></span>${going && run.last ? `<span class="mut">Last searched: ${esc(run.last)}${run.lastFound ? ` (${run.lastFound} found)` : ""}</span>` : ""}</div>` : ""}
+      ${run ? `<div class="row" style="margin-top:10px"><span>Bought <b>${run.bought}</b></span><span>Spent <b>${fmt(run.spent)}</b></span><span>Searches <b>${run.searches}</b></span>${run.react.length ? `<span>Reaction <b>${(run.react.reduce((a, b) => a + b, 0) / run.react.length).toFixed(1)} ms</b></span>` : ""}${going && run.last ? `<span class="mut">Last searched: ${esc(run.last)}${run.lastFound ? ` (${run.lastFound} found)` : ""}</span>` : ""}</div>` : ""}
       <div class="row" style="margin-top:12px"><span class="sp"></span>${going ? `<button class="btn stop" data-a="stop">Stop</button>` : `<button class="btn pri" data-a="start" ${s.list.length ? "" : "disabled"}>Start</button>`}</div>
       ${run && run.log.length ? `<pre>${esc(run.log.join("\n"))}</pre>` : ""}
     </div>`;

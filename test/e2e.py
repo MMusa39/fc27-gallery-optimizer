@@ -1158,10 +1158,10 @@ with sync_playwright() as p:
               S.Item.clearTransferMarketCache = () => {};
               S.Item.searchTransferMarket = c => {
                 const d = c.defId[0]; window.__sk.searches.push(d);
-                if (d === 804 && window.__sk.searches.filter(x => x === 804).length === 2) market.push(card(15, 804, 7000, true));
+                if (d === 804 && window.__sk.searches.filter(x => x === 804).length === 2) market.push(card(15, 804, 7000, true), card(16, 804, 7100, true));
                 return obs({ success: true, status: 200, data: { items: market.filter(x => x.definitionId === d && x._auction.buyNowPrice <= c.maxBuy && x._auction.buyNowPrice >= (c.minBuy || 0)) } });
               };
-              S.Item.bid = (it, amt) => { window.__sk.buys.push([it.id, amt]); market.splice(market.indexOf(it), 1); return obs({ success: true, status: 200 }); };
+              S.Item.bid = (it, amt) => { window.__sk.buys.push([it.id, amt]); market.splice(market.indexOf(it), 1); return obs(it.id === 16 ? { success: false, status: 461, error: { code: 461 } } : { success: true, status: 200 }); };  // someone beats us to card 16
               S.Item.move = (items, pile, swap) => { window.__sk.moves.push([items.map(i => i.id), pile, !!swap]); return obs({ success: true, status: 200 }); };
               S.Item.requestUnassignedItems = () => obs({ success: true, status: 200, response: { items: [club[0]] } });
               repositories.Item.isPileFull = () => false;
@@ -1177,9 +1177,10 @@ with sync_playwright() as p:
                 xp.wait_for_timeout(100)
             sk, slog = xp.evaluate("window.__sk"), xp.evaluate("window.__gxStock.state().log")
             assert sk["searches"] == [801, 802, 804, 804], (sk["searches"], slog)        # round robin; 803 skipped; 804 retried next pass
-            assert sk["buys"] == [[12, 7400], [14, 7500], [15, 7000]], sk["buys"]          # the last listed at/under the price, never 7600
+            assert sk["buys"] == [[12, 7400], [14, 7500], [16, 7100], [15, 7000]], sk["buys"]  # the last listed at/under the price, never 7600; lost 16, so straight on to 15 from the same results
             assert sk["moves"] == [[[12], 7, False], [[14], 7, False], [[15], 7, False]], sk["moves"]  # each into the club the way EA's Swap does it (EA stores the untradeable copy itself)
             assert slog[0].endswith("Done: bought 3 for 21,900 coins."), slog
+            assert any("reacted in" in l and "on try 2" in l for l in slog), slog
             assert xp.evaluate("window.__gxStock.state().searches") == 4 and "Searches 4" in sh.locator(".card").inner_text().replace("\n", " ")
             # FUTNEXT filters import
             imp = xp.evaluate("""window.__gxStock.importFutnext({ filters: { x: { playerData: { id: 224232, commonName: 'Barella', rating: 87 }, criteria: { maxBuy: 7500 } } } })""")
@@ -1257,7 +1258,7 @@ with sync_playwright() as p:
             print("ok  swap from transfer list: only an unlisted, unsold tradeable with an untradeable club copy is swapped in; the untradeable goes to SBC storage (listed, sold, tradeable-copy and no-copy cards left alone); its button shows on the transfer list only, and hooking that screen keeps EA's superclass() calls working")
             sh.locator("button[data-a=start]").wait_for()
             sh.locator("button[data-a=close]").click()
-            print("ok  club stocking: searches the list round-robin (a player with no listing waits for the next pass), skips players you own tradeable, buys the last listed card at or under the price, sends new players to the club, swaps an untradeable club copy and moves it to SBC storage; imports FUTNEXT filters; Add rating adds a rating's regular golds, a player can be removed, and adding the rating again brings them back; Remove ones I own drops players with a tradeable club copy")
+            print("ok  club stocking: searches the list round-robin (a player with no listing waits for the next pass), skips players you own tradeable, buys the last listed card at or under the price from inside EA's search callback (and, if someone beats it, the next one up from the same results), sends new players to the club, swaps an untradeable club copy and moves it to SBC storage; imports FUTNEXT filters; Add rating adds a rating's regular golds, a player can be removed, and adding the rating again brings them back; Remove ones I own drops players with a tradeable club copy")
             print(f"ok  auto-bid filters: TOTW only bid on all {len(totw)} TOTW cards (none regular); 87 + TOTW bid on just the {len(totw87)} TOTW 87s; Silver alone bid on just the {len(silver)} silvers; no filter is refused as too broad, and 87 + Silver as a mismatch; a Hero in a Regular search is dropped after one look; by player name, it suggests the name and bids only on that player")
             assert {"dist/gx.js", "vendor/glpk/glpk.wasm"} <= set(api_hits), api_hits
             print("ok  private repo: the SBC solver's engine came through the extension with the token (public links all 404)")

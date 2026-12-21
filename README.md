@@ -138,6 +138,7 @@ The **STOCK CLUB** button appears on the Transfers screens. Add players by name 
 
 - **Add rating** adds every regular gold card of one rating (e.g. all 28 non-special 87s) at one price. Icons are left out, and Heroes too when this browser has Gallery Sync.
 - Any player can be removed from the list with its ✕ button; adding the rating again puts them back. **Remove ones I own (tradeable)** checks your club and takes off every player you already have a tradeable copy of.
+- Speed: the purchase is sent from inside EA's own search callback, before anything else runs (no screen redraw or logging first). It takes the last listed card at or under the price; if someone beats it to that card, it fires at the next one up from the same results straight away (up to 3 tries, still one purchase per search). The panel shows the average reaction time: from EA's results arriving to the purchase request leaving.
 - It searches the list in turns: one search per player, then on to the next. A player with nothing listed gets searched again on the next pass, so the whole list moves at once.
 - Players you already own a tradeable copy of are skipped (you can turn this off).
 - No copy in your club: the new card goes to your club. An untradeable copy in your club: the new card is swapped in and the untradeable copy goes to SBC storage. A tradeable copy already there: the new card goes to your transfer list.
