@@ -871,6 +871,18 @@ with sync_playwright() as p:
             xp.evaluate("() => { const f = JSON.parse(localStorage.getItem('gx-sbc-filters-v1')); f.mode = 'cheap'; localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f)); }")
             fab.click()
             sb.locator("button[data-mode=repeat]").click()       # the tab at the top of the panel
+            # Never use in SBCs: browse the club, search, tick storage card 1 (definitionId 300001)
+            sb.locator("button[data-a=protect]").click()
+            sb.locator("tr[data-pick='300001']").wait_for(timeout=10000)
+            sb.locator("input[data-pf=min]").fill("84")
+            assert sb.locator("tr[data-pick]").count() == 5 and sb.locator("input[data-pf=min]").evaluate("e => e === e.getRootNode().activeElement")  # only the 84s; the box keeps focus
+            sb.locator("input[data-pf=min]").fill("")
+            sb.locator("tr[data-pick='300001']").click()
+            assert "1 ticked" in sb.locator(".plist").inner_text()
+            sb.locator("input[data-pf=only]").check()
+            assert sb.locator("tr[data-pick]").count() == 1
+            sb.locator("button[data-a=pdone]").click()
+            assert "Never used: 1" in sb.locator(".card").inner_text()
             sb.locator("button[data-a=solve]", has_text="Solve repeats").click()
             sb.locator("text=Repeat plan").wait_for(timeout=30000)
             def rplan():
@@ -883,11 +895,20 @@ with sync_playwright() as p:
             assert all(len(r["cards"]) == 10 and r["rating"] >= 77 for r in good), R          # every round reaches the squad rating
             assert all(c["r"] <= 83 for r in R["rounds"] for c in r["cards"]), R               # nothing above 83
             assert all(len({c["pid"] for c in r["cards"]}) == 10 for r in R["rounds"]), R      # never the same player twice
-            assert [c["st"] for c in good[0]["cards"]].count(True) == 4, good[0]               # SBC storage used first
+            assert [c["st"] for c in good[0]["cards"]].count(True) == 3, good[0]               # SBC storage used first (one storage card is never-use)
+            assert "1" not in ids, ids                                                          # the never-use card is in no round
             assert R["left"] == "unlimited" and "Times you can complete it" in sb.locator(".card").inner_text()
             n_good = len(good)
             # Exclude a card: it is planned again without it
-            first = good[0]["cards"][0]["id"]
+            # "never use" straight from a solution: that card is out of every round too
+            nu = good[0]["cards"][0]
+            nudef = xp.evaluate(f"window.__gxSbcState().rep.rounds[0].squad[0].card.definitionId")
+            sb.locator(f"button[data-protect='{nudef}']").first.click()
+            sb.locator("text=Repeat plan").wait_for(timeout=30000)
+            xp.wait_for_timeout(300)
+            assert nu["id"] not in [c["id"] for r in rplan()["rounds"] for c in r["cards"]]
+            assert xp.evaluate("Object.keys(JSON.parse(localStorage.getItem('gx-sbc-protected-v1')))").__len__() == 2
+            first = rplan()["rounds"][0]["cards"][0]["id"]
             sb.locator(f"button[data-x='{first}']").first.click()
             sb.locator("text=Repeat plan").wait_for(timeout=30000)
             xp.wait_for_timeout(300)
@@ -905,6 +926,7 @@ with sync_playwright() as p:
             placed = [x for x in xp.evaluate("window.__saved") if x is not None]
             assert sorted(str(x) for x in placed) == sorted(c["id"] for c in R3["rounds"][0]["cards"]), (placed, R3)
             assert not xp.evaluate("window.__submitted")
+            xp.evaluate("localStorage.removeItem('gx-sbc-protected-v1')")
             # Auto-submit, only after approval: 2 rounds allowed; each is placed, checked, then submitted
             xp.evaluate("""() => { window.__rbSet = { id: 6, repeatabilityMode: 'REFRESH', challengesCount: 1, getRepeatsRemaining: () => 2 };
               window.__gxSbcGapMs = 5; window.__subs = [];
@@ -932,7 +954,7 @@ with sync_playwright() as p:
             xp.evaluate("() => { window.__ch.isRequirementMet = () => true; services.SBC.submitChallenge = () => { window.__submitted = true; throw new Error('must not submit'); }; }")
             xp.evaluate("() => { const f = JSON.parse(localStorage.getItem('gx-sbc-filters-v1')); f.mode = 'cheap'; f.excluded = []; localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f)); }")
             sb.locator("button[data-a=close]").click()
-            print(f"ok  SBC repeat (squad builder): gold up to 83, low to high, storage first: {n_good} rounds, each at squad rating 77+, no card or player twice; excluding a card plans again without it; EA's repeat limit caps the rounds; placing round 1 fills the squad without submitting; Submit rounds asks first, then places, checks and submits each round (the planned cards, to the right set) and refuses a round EA's check fails")
+            print(f"ok  SBC repeat (squad builder): gold up to 83, low to high, storage first: {n_good} rounds, each at squad rating 77+, no card or player twice; never-use cards (ticked in the club browser, or from a solution) are left out of every round; excluding a card plans again without it; EA's repeat limit caps the rounds; placing round 1 fills the squad without submitting; Submit rounds asks first, then places, checks and submits each round (the planned cards, to the right set) and refuses a round EA's check fails")
             # Auto-bid on a simulated market: bids exactly the amount, only on fitting cards, stops when targets are full.
             assert not xp.evaluate("window.__bought")  # nothing above ever bid
             xp.evaluate("""() => {

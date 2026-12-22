@@ -3752,8 +3752,13 @@ window.GallerySolver = (${solverSrc})(window);
     }
     return cards;
   }
+  // Cards you never want used in an SBC, by card (definitionId: that version of the player), in club or storage.
+  const PKEY = "gx-sbc-protected-v1";
+  const loadP = () => { try { const o = JSON.parse(localStorage.getItem(PKEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (_) { return {}; } };
+  const saveP = o => { try { localStorage.setItem(PKEY, JSON.stringify(o)); } catch (_) {} };
   function applyFilters(cards, f) {
-    return cards.filter(c =>
+    const prot = loadP();
+    return cards.filter(c => !(!c.buy && prot[c.definitionId]) &&
       c.rating >= f.minRating && c.rating <= f.maxRating &&
       (!f.untradeableOnly || !c.tradeable) &&
       f.quality.includes(tierOf(c)) &&
@@ -3981,6 +3986,11 @@ window.GallerySolver = (${solverSrc})(window);
     fab.addEventListener("click", openPanel);
     root.querySelector(".wrap").addEventListener("click", onClick);
     root.querySelector(".wrap").addEventListener("change", onChange);
+    root.querySelector(".wrap").addEventListener("input", e => {
+      const t = e.target; if (!t.dataset || !t.dataset.pf) return;
+      if (t.dataset.pf === "q") state.pq = t.value; else if (t.dataset.pf === "min") state.pmin = Number(t.value) || 0; else if (t.dataset.pf === "only") state.ponly = t.checked;
+      drawPList();
+    });
   }
   function showFab(on) { ensureHost(); fab.hidden = !on; }
   function closePanel() { if (root) root.querySelector(".wrap").hidden = true; }
@@ -3999,8 +4009,55 @@ window.GallerySolver = (${solverSrc})(window);
     const v = c.buy ? `<span class="tag buy" title="Not owned: buy it yourself before submitting">to buy \u00b7 ${fmt(c.coins)}</span>` : c.estimated && !c.live ? `<span class="tag est">~${fmt(c.coins)}</span>` : fmt(c.coins);
     return v + live + thin;
   }
+  // ---------- Never use in SBCs: browse your club and storage, tick the cards to keep out of every solution ----------
+  function findCard(def) {
+    const pools = [state.pcards || [], (state.result && (state.result.cards || (state.result.plan || []).map(x => x.card))) || [],
+      ...((state.rep && state.rep.rounds) || []).map(r => r.squad.map(q => q.card))];
+    for (const pool of pools) { const c = pool.find(x => x && x.definitionId === def); if (c) return c; }
+    return null;
+  }
+  async function openProtect() {
+    state.view = "protect"; state.pq = state.pq || ""; state.pmin = state.pmin || 0; state.ponly = false; state.pcards = null;
+    draw();
+    try {
+      const own = await gatherCards({ storage: true, excludeActive: false }, () => {});
+      const byDef = new Map();
+      for (const c of own) { const k = c.definitionId, have = byDef.get(k); if (!have) byDef.set(k, Object.assign({ n: 1 }, c)); else { have.n++; have.storage = have.storage || c.storage; have.tradeable = have.tradeable || c.tradeable; } }
+      state.pcards = [...byDef.values()].sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name));
+    } catch (e) { state.pcards = []; state.perr = e.message || String(e); }
+    if (state.view === "protect") drawPList();
+  }
+  const rarityLabel = rf => { if (!(rf > 1)) return ""; try { const t = svc().Localization.localize("item.raretype" + rf); return t && !/raretype/.test(t) ? t : ""; } catch (_) { return ""; } };
+  function protectHtml() {
+    return `<div class="card">
+      <div class="row"><div><h2>Never use in SBCs</h2><div class="mut small">Tick the cards the solver must never use, in any mode (Cheapest, Repeat, Work Area). It goes by card, so a player's other versions can still be used. Buy suggestions aren't affected.</div></div><span class="sp"></span><button class="btn pri" data-a="pdone">Done</button></div>
+      <div class="f" style="margin-top:10px">
+        <label style="flex:1">Search <input type="text" data-pf="q" value="${esc(state.pq)}" placeholder="player name" style="flex:1;width:auto"></label>
+        <label>Rated at least <input type="number" data-pf="min" value="${state.pmin || ""}" min="40" max="99" style="width:60px"></label>
+        <label><input type="checkbox" data-pf="only" ${state.ponly ? "checked" : ""}> Only ticked</label>
+        <button class="x" data-a="pclear">untick all</button>
+      </div>
+      <div class="plist"></div>
+    </div>`;
+  }
+  // Only the list is redrawn while typing, so the search box keeps its focus.
+  function drawPList() {
+    const box = root && root.querySelector(".plist");
+    if (!box) return;
+    const P = loadP(), ticked = Object.keys(P).length;
+    if (!state.pcards) { box.innerHTML = `<p class="mut">Reading your club and SBC storage\u2026</p>`; return; }
+    const q = (state.pq || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    let list = state.pcards.filter(c => (!state.pmin || c.rating >= state.pmin) && (!state.ponly || P[c.definitionId]) && (!q || c.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(q)));
+    // ticked cards you no longer own still show under "Only ticked", so they can be unticked
+    if (state.ponly) for (const d of Object.keys(P)) if (!state.pcards.some(c => String(c.definitionId) === d)) list.push({ definitionId: d, name: P[d].name || "#" + d, rating: P[d].r || "", rareflag: P[d].rf, gone: true });
+    const shown = list.slice(0, 200);
+    const sumRow = c => `<tr data-pick="${esc(c.definitionId)}" style="cursor:pointer"><td><input type="checkbox" ${P[c.definitionId] ? "checked" : ""} tabindex="-1" style="pointer-events:none"></td><td>${esc(c.name)}${rarityLabel(c.rareflag) ? ` <span class="tag">${esc(rarityLabel(c.rareflag))}</span>` : ""}${c.gone ? ' <span class="tag">not in club now</span>' : ""}${c.storage ? ' <span class="tag">storage</span>' : ""}${c.gone || c.tradeable ? "" : ' <span class="tag free">untradeable</span>'}${c.n > 1 ? ` <span class="mut small">\u00d7${c.n}</span>` : ""}</td><td>${c.rating}</td></tr>`;
+    box.innerHTML = `<div class="mut small" style="margin-top:8px">${ticked} ticked \u00b7 ${list.length} shown of ${state.pcards.length} cards${list.length > shown.length ? ` (first ${shown.length}; narrow the search for more)` : ""}${state.perr ? ` \u00b7 couldn't read everything: ${esc(state.perr)}` : ""}</div>
+      <table><tr><th></th><th>Card</th><th>OVR</th></tr>${shown.map(sumRow).join("")}</table>`;
+  }
   function draw() {
     const wrap = root.querySelector(".wrap");
+    if (state.view === "protect") { wrap.innerHTML = protectHtml(); drawPList(); return; }
     const ch = current;
     if (!ch) { wrap.innerHTML = `<div class="card"><h2>SBC solver</h2><p class="mut">Open an SBC challenge's squad first.</p><button class="btn" data-a="close">Close</button></div>`; return; }
     const f = loadF();
@@ -4027,7 +4084,7 @@ window.GallerySolver = (${solverSrc})(window);
         ${C.list.length ? `<table><tr><th>Ratings</th><th>Points</th><th>Cards</th><th>You own</th><th>Fodder value</th><th>To buy</th><th></th></tr>${rows}</table>` : `<div class="note">No mix of ratings in your range reaches the target.</div>`}`;
     } else if (r && r.ok && r.kind === "work") {
       const owned = r.cards.filter(c => !c.buy).length, batches = Math.ceil(owned / r.limit);
-      const rows = r.cards.map((c, i) => `<tr><td>${c.buy ? "" : Math.floor(r.cards.slice(0, i).filter(x => !x.buy).length / r.limit) + 1}</td><td>${esc(c.name)}${c.storage ? ' <span class="tag">storage</span>' : ""}</td><td>${c.rating}</td><td>${fmt(c.score)}</td><td>${priceCell(c)}</td><td><button class="x" data-x="${esc(c.id)}" title="Don't use this card">exclude</button></td></tr>`).join("");
+      const rows = r.cards.map((c, i) => `<tr><td>${c.buy ? "" : Math.floor(r.cards.slice(0, i).filter(x => !x.buy).length / r.limit) + 1}</td><td>${esc(c.name)}${c.storage ? ' <span class="tag">storage</span>' : ""}</td><td>${c.rating}</td><td>${fmt(c.score)}</td><td>${priceCell(c)}</td><td><button class="x" data-x="${esc(c.id)}" title="Don't use this card">exclude</button>${c.buy ? "" : ` <button class="x" data-protect="${c.definitionId}" title="Never use this card in any SBC">never use</button>`}</td></tr>`).join("");
       res = `<h3>Solution</h3>
         <div class="stats"><div class="stat"><span class="mut small">Cost (sell value used${r.buyCoins ? " + buys" : ""})</span><b>${fmt(r.coins)}</b></div>${r.buyCoins ? `<div class="stat"><span class="mut small">Suggested buys: ${r.buys} card${r.buys === 1 ? "" : "s"}</span><b>${fmt(r.buyCoins)}</b></div>` : ""}<div class="stat"><span class="mut small">Points</span><b>${fmt(r.points)} / ${fmt(r.need)}</b></div><div class="stat"><span class="mut small">Cards</span><b>${r.cards.length}${batches > 1 ? ` (${batches} submissions)` : ""}</b></div><div class="stat"><span class="mut small">${r.combo ? "Your mix" : "Result"}</span><b>${r.combo ? esc(r.combo) : "Proven cheapest"}</b></div></div>
         ${r.combo && state.combos ? `<div class="row" style="margin-top:8px"><button class="btn" data-a="backcombos">\u2190 Other combinations</button></div>` : ""}
@@ -4039,7 +4096,7 @@ window.GallerySolver = (${solverSrc})(window);
         <table><tr><th>Sub.</th><th>Player</th><th>OVR</th><th>Points</th><th>Value</th><th></th></tr>${rows}</table>
         <div class="row" style="margin-top:12px"><span class="mut small">Selecting only ticks cards in the Work Area${r.buys ? "; buy the suggested cards yourself" : ""}. It never buys or submits; you press Submit.</span><span class="sp"></span><button class="btn pri" data-a="fill" ${state.busy || !owned ? "disabled" : ""}>Select${batches > 1 ? ` first ${r.limit}` : ""} in Work Area</button></div>`;
     } else if (r && r.ok) {
-      const rows = r.plan.map(p => `<tr><td>${esc(posName(p.pos))}</td><td>${esc(p.card.name)}</td><td>${p.card.rating}</td><td>${p.chem}</td><td>${priceCell(p.card)}</td><td><button class="x" data-x="${esc(p.card.id)}" title="Don't use this card">exclude</button></td></tr>`).join("");
+      const rows = r.plan.map(p => `<tr><td>${esc(posName(p.pos))}</td><td>${esc(p.card.name)}</td><td>${p.card.rating}</td><td>${p.chem}</td><td>${priceCell(p.card)}</td><td><button class="x" data-x="${esc(p.card.id)}" title="Don't use this card">exclude</button>${p.card.buy ? "" : ` <button class="x" data-protect="${p.card.definitionId}" title="Never use this card in any SBC">never use</button>`}</td></tr>`).join("");
       res = `<h3>Solution</h3>
         <div class="stats"><div class="stat"><span class="mut small">Cost (sell value used${r.buyCoins ? " + buys" : ""})</span><b>${fmt(r.coins)}</b></div>${r.buyCoins ? `<div class="stat"><span class="mut small">Suggested buys: ${r.buys} card${r.buys === 1 ? "" : "s"}</span><b>${fmt(r.buyCoins)}</b></div>` : ""}<div class="stat"><span class="mut small">Squad rating</span><b>${r.check.rating}</b></div><div class="stat"><span class="mut small">Chemistry</span><b>${r.check.teamChem}</b></div><div class="stat"><span class="mut small">Result</span><b>${r.proven ? "Proven cheapest" : "Best found"}</b></div></div>
         ${!r.proven && r.floor != null ? `<div class="note">No squad can cost less than ${fmt(r.floor)} (cheapest with chemistry left out). This one costs ${fmt(r.coins)}.</div>` : ""}
@@ -4074,6 +4131,7 @@ window.GallerySolver = (${solverSrc})(window);
         ${repeat ? "" : `<label><input type="checkbox" data-f="liveCheck" ${f.liveCheck ? "checked" : ""}> Check prices on the market (3+ listed)</label>`}
         ${wi || repeat ? "" : `<label>Search for <input type="number" data-f="seconds" value="${f.seconds}" min="3" max="60"> seconds</label>`}
         ${f.excluded.length ? `<label>${f.excluded.length} excluded card${f.excluded.length === 1 ? "" : "s"} <button class="x" data-a="unexclude">clear</button></label>` : ""}
+        <label>Never used: ${Object.keys(loadP()).length} <button class="x" data-a="protect">choose\u2026</button></label>
       </div>
       <div class="row" style="margin-top:14px"><span class="mut small">${esc(state.msg)}</span><span class="sp"></span>${wi ? `<button class="btn" data-a="combos" ${state.busy ? "disabled" : ""}>Rating combinations</button>` : ""}<button class="btn pri" data-a="solve" ${state.busy ? "disabled" : ""}>${state.busy ? "Solving…" : repeat ? "Solve repeats" : "Solve"}</button></div>
       ${res}
@@ -4081,20 +4139,37 @@ window.GallerySolver = (${solverSrc})(window);
   }
   function onChange(e) {
     const t = e.target, f = loadF();
+    if (t.dataset.pf) { if (t.dataset.pf === "only") { state.ponly = t.checked; drawPList(); } return; }
     if (t.dataset.q) { const n = Number(t.dataset.q); f.quality = t.checked ? [...new Set([...f.quality, n])] : f.quality.filter(x => x !== n); }
     else if (t.dataset.f) f[t.dataset.f] = t.type === "checkbox" ? t.checked : t.tagName === "SELECT" ? t.value : Number(t.value);
     saveF(f);
     if (t.dataset.f === "mode") { state.result = null; state.check = null; state.msg = ""; draw(); }
   }
   function onClick(e) {
-    const t = e.target.closest("[data-a],[data-x],[data-combo],[data-mode]");
+    const t = e.target.closest("[data-a],[data-x],[data-combo],[data-mode],[data-protect],[data-pick]");
     if (!t) { if (e.target.classList.contains("wrap")) closePanel(); return; }
     if (t.dataset.mode) { const f = loadF(); f.mode = t.dataset.mode; saveF(f); state.result = null; state.check = null; state.msg = ""; draw(); return; }
+    if (t.dataset.protect) { // "never use" on a card in a solution: protect it and solve again without it
+      const P = loadP(), card = findCard(Number(t.dataset.protect));
+      P[t.dataset.protect] = card ? { name: card.name, r: card.rating, rf: card.rareflag } : { name: "#" + t.dataset.protect };
+      saveP(P);
+      const f = loadF(); if (!work && f.mode === "repeat") repeatNow(); else solveNow();
+      return;
+    }
+    if (t.dataset.pick) { // the club browser's checkbox rows
+      const P = loadP(), d = t.dataset.pick, c = (state.pcards || []).find(x => String(x.definitionId) === d);
+      if (P[d]) delete P[d]; else P[d] = c ? { name: c.name, r: c.rating, rf: c.rareflag } : { name: "#" + d };
+      saveP(P); drawPList();
+      return;
+    }
     if (t.dataset.combo != null) { comboNow(Number(t.dataset.combo)); return; }
     if (t.dataset.x) { const f = loadF(); f.excluded = [...new Set([...f.excluded, t.dataset.x])]; saveF(f); if (!work && f.mode === "repeat") repeatNow(); else solveNow(); return; }
     const a = t.dataset.a;
     if (a === "close") closePanel();
     else if (a === "unexclude") { const f = loadF(); f.excluded = []; saveF(f); draw(); }
+    else if (a === "protect") openProtect();
+    else if (a === "pdone") { state.view = null; draw(); }
+    else if (a === "pclear") { saveP({}); drawPList(); }
     else if (a === "solve") { if (!work && loadF().mode === "repeat") repeatNow(); else solveNow(); }
     else if (a === "placeround") placeRound();
     else if (a === "asksubmit" && state.rep) { state.rep.confirm = true; draw(); }
@@ -4480,7 +4555,7 @@ window.GallerySolver = (${solverSrc})(window);
   function repeatHtml(R, f) {
     const good = R.rounds.filter(r => !r.failed).length;
     const rounds = R.rounds.map((rd, k) => {
-      const rows = rd.squad.map(q => `<tr><td>${f.rbIgnorePos ? "" : esc(posName(q.pos))}</td><td>${esc(q.card.name)}${q.card.storage ? ' <span class="tag">storage</span>' : ""}${q.card.tradeable ? "" : ' <span class="tag free">untradeable</span>'}</td><td>${q.card.rating}</td><td><button class="x" data-x="${esc(q.card.id)}" title="Don't use this card">exclude</button></td></tr>`).join("");
+      const rows = rd.squad.map(q => `<tr><td>${f.rbIgnorePos ? "" : esc(posName(q.pos))}</td><td>${esc(q.card.name)}${q.card.storage ? ' <span class="tag">storage</span>' : ""}${q.card.tradeable ? "" : ' <span class="tag free">untradeable</span>'}</td><td>${q.card.rating}</td><td><button class="x" data-x="${esc(q.card.id)}" title="Don't use this card">exclude</button>${q.card.buy ? "" : ` <button class="x" data-protect="${q.card.definitionId}" title="Never use this card in any SBC">never use</button>`}</td></tr>`).join("");
       return `<h3>Round ${k + 1}${rd.failed ? " \u2014 doesn't meet the requirements" : k < R.next ? " \u2014 placed" : ""}</h3>
         ${rd.failed ? `<div class="note">Fails: ${esc(rd.failed.join("; "))}</div>` : ""}
         <div class="mut small">Squad rating ${rd.rating}${f.rbIgnorePos ? "" : ` \u00b7 chemistry ${rd.chem}`}</div>
