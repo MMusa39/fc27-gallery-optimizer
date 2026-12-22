@@ -3753,9 +3753,20 @@ window.GallerySolver = (${solverSrc})(window);
     return cards;
   }
   // Cards you never want used in an SBC, by card (definitionId: that version of the player), in club or storage.
+  // Kept per FC account (persona), like the Gallery's history: each account has its own list.
   const PKEY = "gx-sbc-protected-v1";
-  const loadP = () => { try { const o = JSON.parse(localStorage.getItem(PKEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (_) { return {}; } };
-  const saveP = o => { try { localStorage.setItem(PKEY, JSON.stringify(o)); } catch (_) {} };
+  const pkey = () => { let id = ""; try { const p = A().persona && A().persona(); id = p && p.id ? String(p.id) : ""; } catch (_) {} return id ? PKEY + ":" + id : PKEY; };
+  const loadP = () => {
+    const k = pkey();
+    try {
+      let raw = localStorage.getItem(k);
+      if (raw == null && k !== PKEY && localStorage.getItem(PKEY) != null) { // a list made before lists were per account goes to the first account that opens it
+        raw = localStorage.getItem(PKEY); localStorage.setItem(k, raw); localStorage.removeItem(PKEY);
+      }
+      const o = JSON.parse(raw || "{}"); return o && typeof o === "object" ? o : {};
+    } catch (_) { return {}; }
+  };
+  const saveP = o => { try { localStorage.setItem(pkey(), JSON.stringify(o)); } catch (_) {} };
   function applyFilters(cards, f) {
     const prot = loadP();
     return cards.filter(c => !(!c.buy && prot[c.definitionId]) &&
@@ -4030,7 +4041,7 @@ window.GallerySolver = (${solverSrc})(window);
   const rarityLabel = rf => { if (!(rf > 1)) return ""; try { const t = svc().Localization.localize("item.raretype" + rf); return t && !/raretype/.test(t) ? t : ""; } catch (_) { return ""; } };
   function protectHtml() {
     return `<div class="card">
-      <div class="row"><div><h2>Never use in SBCs</h2><div class="mut small">Tick the cards the solver must never use, in any mode (Cheapest, Repeat, Work Area). It goes by card, so a player's other versions can still be used. Buy suggestions aren't affected.</div></div><span class="sp"></span><button class="btn pri" data-a="pdone">Done</button></div>
+      <div class="row"><div><h2>Never use in SBCs</h2><div class="mut small">Tick the cards the solver must never use, in any mode (Cheapest, Repeat, Work Area). It applies to every SBC and goes by card, so a player's other versions can still be used. Buy suggestions aren't affected. This list belongs to the FC account you're logged into.</div></div><span class="sp"></span><button class="btn pri" data-a="pdone">Done</button></div>
       <div class="f" style="margin-top:10px">
         <label style="flex:1">Search <input type="text" data-pf="q" value="${esc(state.pq)}" placeholder="player name" style="flex:1;width:auto"></label>
         <label>Rated at least <input type="number" data-pf="min" value="${state.pmin || ""}" min="40" max="99" style="width:60px"></label>

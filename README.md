@@ -106,7 +106,7 @@ The exact optimiser is [GLPK](https://www.gnu.org/software/glpk/) (WebAssembly b
 
 ### Never use in SBCs
 
-**Never used: N → choose…** (in the SBC panel's filters) opens a list of every card in your club and SBC storage, with a name search, a minimum rating and "Only ticked". Tick the cards the solver must never use; Cheapest squad, Repeat and Work Area all leave them out. It goes by card (that version of the player), so other versions can still be used, and buy suggestions aren't affected. Every card in a solution also has a **never use** button. The list is kept in this browser.
+**Never used: N → choose…** (in the SBC panel's filters) opens a list of every card in your club and SBC storage, with a name search, a minimum rating and "Only ticked". Tick the cards the solver must never use; Cheapest squad, Repeat and Work Area all leave them out. It goes by card (that version of the player), so other versions can still be used, and buy suggestions aren't affected. Every card in a solution also has a **never use** button. The list applies to every SBC and is kept per FC account (in this browser).
 
 ### Repeat (squad builder)
 

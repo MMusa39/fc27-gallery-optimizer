@@ -907,7 +907,17 @@ with sync_playwright() as p:
             sb.locator("text=Repeat plan").wait_for(timeout=30000)
             xp.wait_for_timeout(300)
             assert nu["id"] not in [c["id"] for r in rplan()["rounds"] for c in r["cards"]]
-            assert xp.evaluate("Object.keys(JSON.parse(localStorage.getItem('gx-sbc-protected-v1')))").__len__() == 2
+            pk = xp.evaluate("'gx-sbc-protected-v1:' + services.User.getUser().getSelectedPersona().id")
+            assert len(xp.evaluate(f"Object.keys(JSON.parse(localStorage.getItem('{pk}')))")) == 2
+            # per account: another FC account sees its own (empty) list; back on this one, both are still there
+            xp.evaluate("() => { window.__realUser = services.User.getUser; services.User.getUser = () => ({ getSelectedPersona: () => ({ id: 999, name: 'Other' }) }); }")
+            sb.locator("button[data-a=protect]").click(); sb.locator(".plist").wait_for()
+            assert "0 ticked" in sb.locator(".plist").inner_text()
+            sb.locator("button[data-a=pdone]").click()
+            xp.evaluate("() => { services.User.getUser = window.__realUser; }")
+            sb.locator("button[data-a=protect]").click(); sb.locator(".plist").wait_for()
+            assert "2 ticked" in sb.locator(".plist").inner_text()
+            sb.locator("button[data-a=pdone]").click()
             first = rplan()["rounds"][0]["cards"][0]["id"]
             sb.locator(f"button[data-x='{first}']").first.click()
             sb.locator("text=Repeat plan").wait_for(timeout=30000)
@@ -926,7 +936,7 @@ with sync_playwright() as p:
             placed = [x for x in xp.evaluate("window.__saved") if x is not None]
             assert sorted(str(x) for x in placed) == sorted(c["id"] for c in R3["rounds"][0]["cards"]), (placed, R3)
             assert not xp.evaluate("window.__submitted")
-            xp.evaluate("localStorage.removeItem('gx-sbc-protected-v1')")
+            xp.evaluate(f"localStorage.removeItem('{pk}')")
             # Auto-submit, only after approval: 2 rounds allowed; each is placed, checked, then submitted
             xp.evaluate("""() => { window.__rbSet = { id: 6, repeatabilityMode: 'REFRESH', challengesCount: 1, getRepeatsRemaining: () => 2 };
               window.__gxSbcGapMs = 5; window.__subs = [];
@@ -954,7 +964,7 @@ with sync_playwright() as p:
             xp.evaluate("() => { window.__ch.isRequirementMet = () => true; services.SBC.submitChallenge = () => { window.__submitted = true; throw new Error('must not submit'); }; }")
             xp.evaluate("() => { const f = JSON.parse(localStorage.getItem('gx-sbc-filters-v1')); f.mode = 'cheap'; f.excluded = []; localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f)); }")
             sb.locator("button[data-a=close]").click()
-            print(f"ok  SBC repeat (squad builder): gold up to 83, low to high, storage first: {n_good} rounds, each at squad rating 77+, no card or player twice; never-use cards (ticked in the club browser, or from a solution) are left out of every round; excluding a card plans again without it; EA's repeat limit caps the rounds; placing round 1 fills the squad without submitting; Submit rounds asks first, then places, checks and submits each round (the planned cards, to the right set) and refuses a round EA's check fails")
+            print(f"ok  SBC repeat (squad builder): gold up to 83, low to high, storage first: {n_good} rounds, each at squad rating 77+, no card or player twice; never-use cards (ticked in the club browser, or from a solution) are left out of every round, and each FC account has its own list; excluding a card plans again without it; EA's repeat limit caps the rounds; placing round 1 fills the squad without submitting; Submit rounds asks first, then places, checks and submits each round (the planned cards, to the right set) and refuses a round EA's check fails")
             # Auto-bid on a simulated market: bids exactly the amount, only on fitting cards, stops when targets are full.
             assert not xp.evaluate("window.__bought")  # nothing above ever bid
             xp.evaluate("""() => {
