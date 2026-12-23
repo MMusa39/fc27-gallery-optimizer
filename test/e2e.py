@@ -1336,6 +1336,55 @@ with sync_playwright() as p:
             sh.locator("text=Done: swapped 1 of 1").wait_for(timeout=10000)
             assert xp.evaluate("window.__sw.moves") == [[[71], 7, False]], xp.evaluate("window.__sw.moves")  # EA's own Swap call: move(card, CLUB), no third argument
             sh.locator("button[data-a=close]").click()
+            # Bulk list: pick ratings, a price for each, review, list
+            xp.evaluate("""() => {
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              const card = (id, rating, rf, state, tradeable = true, lim = [150, 50000]) => ({ id, definitionId: 9000 + id, rating, rareflag: rf, isTradeable: () => tradeable, isPlayer: () => true,
+                getStaticData: () => ({ name: 'Card' + id }), _lim: { minimum: lim[0], maximum: lim[1] }, _auction: { tradeId: '0', tradeState: state } });
+              const tl = [card(1, 86, 1, 'expired'), card(2, 86, 0, null), card(3, 86, 3, null), card(4, 86, 1, 'active'), card(5, 86, 1, 'closed'), card(6, 86, 1, null, false),
+                card(7, 87, 1, null), card(8, 87, 1, null, true, [10000, 90000]), card(9, 87, 1, null), card(10, 88, 1, null)];
+              window.__bl = { lists: [], market: [] };
+              S.Item.requestTransferItems = () => obs({ success: true, status: 200, response: { items: tl } });
+              S.Item.requestMarketData = it => { window.__bl.market.push(it.id); it._itemPriceLimits = it._lim; return obs({ success: true, status: 200 }); };
+              S.Item.list = (it, from, bin, dur) => { window.__bl.lists.push([it.id, from, bin, dur]); it._auction.tradeState = 'active'; return obs({ success: true, status: 200 }); };
+            }""")
+            assert sh.locator(".blfab").is_visible()
+            sh.locator(".blfab").click()
+            sh.locator("input[data-blprice='86']").wait_for(timeout=5000)
+            assert sh.locator("input[data-blon]").count() == 3                      # 88, 87, 86
+            assert sh.locator("button[data-a=blreview]").is_disabled()
+            sh.locator("input[data-blprice='86']").press_sequentially("3050")      # typing ticks the rating and keeps the focus
+            sh.locator("input[data-blprice='87']").press_sequentially("10000")
+            assert sh.locator("input[data-blon='86']").is_checked() and not sh.locator("input[data-blon='88']").is_checked()
+            assert "86 at 3,000" in sh.locator(".blsum").inner_text()
+            sh.locator("select[data-bldur]").select_option("10800")
+            sh.locator("button[data-a=blreview]", has_text="Review 5 cards").click()  # the special 86 is left out
+            assert xp.evaluate("window.__bl.lists.length") == 0
+            sh.locator("button[data-blskip='9']").click()
+            sh.locator("button[data-a=bldo]", has_text="Yes, list 4").click()
+            sh.locator("text=Done: listed 3 of 4").wait_for(timeout=10000)
+            blr = xp.evaluate("window.__bl.lists")
+            assert sorted(blr) == [[1, 2900, 3000, 10800], [2, 2900, 3000, 10800], [7, 9900, 10000, 10800]], blr  # 8 is under EA's lowest start price
+            assert "EA's lowest price" in sh.locator("pre").inner_text()
+            # specials only when ticked
+            sh.locator("button[data-a=blfind]").click()
+            sh.locator("input[data-blsp]").check()
+            sh.locator("input[data-blon='87']").uncheck()
+            sh.locator("button[data-a=blreview]", has_text="Review 1 card").click()
+            sh.locator("button[data-a=bldo]").click()
+            sh.locator("text=Done: listed 1 of 1").wait_for(timeout=10000)
+            assert xp.evaluate("window.__bl.lists.slice(-1)[0]") == [3, 2900, 3000, 10800]
+            # EA refusing stops the run
+            xp.evaluate("""() => { window.__bl.lists = []; services.Item.list = (it, f, b, d) => { window.__bl.lists.push(it.id); return { observe(s, cb) { setTimeout(() => cb({ unobserve() {} }, { success: false, status: 458, error: { code: 458 } }), 5); } }; }; }""")
+            sh.locator("button[data-a=blfind]").click()
+            sh.locator("input[data-blon='87']").check()
+            sh.locator("button[data-a=blreview]", has_text="Review 2 cards").click()
+            sh.locator("button[data-a=bldo]").click()
+            sh.locator("text=Done: listed 0 of 2").wait_for(timeout=10000)
+            blr = xp.evaluate("window.__bl.lists")
+            assert len(blr) == 1 and "EA wants a captcha" in sh.locator("pre").inner_text(), blr
+            sh.locator("button[data-a=close]").click()
+            print("ok  bulk list: ratings on the transfer list with a price each, review first, then lists each card (start one step under); leaves out listed, sold, untradeable and (unless ticked) special cards, prices outside EA's range, and stops on a captcha")
             xp.evaluate("() => { window.__tlv.viewWillDisappear(); window.__svv.viewWillDisappear(); }")
             assert xp.evaluate("window.__baseLeft") == 2
             sh.locator(".swfab").wait_for(state="hidden", timeout=5000)

@@ -152,6 +152,10 @@ The **STOCK CLUB** button appears on the Transfers screens. Add players by name 
 
 **SWAP UNTRADEABLES** (the blue button on the Transfer List screen) lists the tradeable players on your transfer list (not listed right now, not sold) whose club copy is untradeable, as soon as you tap it. **Swap N** swaps each into your club the way EA's own Swap button does (`move(card, CLUB)`), a second or so apart; EA itself sends the untradeable copy to SBC storage. It checks SBC storage isn't full first. Cards bought by Stock club are placed the same way.
 
+## Bulk list
+
+**BULK LIST** (the green button on the Transfer List screen) shows the ratings of the cards waiting on your transfer list (not listed now, not sold). Tick ratings, set a Buy Now for each and a duration, then **Review**: it shows every card with its price, and ✕ leaves one out. **Yes, list N** lists them 1–2 s apart, with the start price one step under the Buy Now. Special cards are left out unless you tick **Include special cards**. A card whose price is outside EA's range for it is skipped, and the run stops on a captcha or other EA stop code, or after 3 refusals in a row.
+
 ## Keeping the repo private
 
 The extension and the phone userscript can load everything from a private repo with a read-only token:

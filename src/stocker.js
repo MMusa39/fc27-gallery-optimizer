@@ -257,6 +257,12 @@
   // Tradeable players sitting on your transfer list (not listed right now, and not sold) whose club copy is
   // untradeable: swap each into the club and send the untradeable copy to SBC storage. Shows the list first.
   let sw = null;
+  function nameOf(it) {
+    let name = "";
+    try { name = (A().playerName && A().playerName({ id: String(it.definitionId), defId: it.definitionId, assetId: it.databaseId })) || ""; } catch (_) {}
+    if (!name) { try { name = it.getStaticData().name; } catch (_) { name = "Player " + it.definitionId; } }
+    return name;
+  }
   const swLog = m => { sw.log.unshift(new Date().toLocaleTimeString() + "  " + m); draw(); };
   async function findSwaps() {
     sw = { phase: "finding", list: [], log: [] }; draw();
@@ -271,10 +277,7 @@
         const old = (club.get(it.definitionId) || []).find(c => !is(c, "isTradeable"));
         if (!old || seen.has(it.definitionId)) continue;
         seen.add(it.definitionId);
-        let name = "";
-        try { name = (A().playerName && A().playerName({ id: String(it.definitionId), defId: it.definitionId, assetId: it.databaseId })) || ""; } catch (_) {}
-        if (!name) { try { name = it.getStaticData().name; } catch (_) { name = "Player " + it.definitionId; } }
-        sw.list.push({ it, old, name, r: it.rating });
+        sw.list.push({ it, old, name: nameOf(it), r: it.rating });
       }
       sw.room = storageRoom();
       sw.phase = "found";
@@ -292,7 +295,7 @@
     } catch (_) { return null; }
   }
   async function doSwaps() {
-    if (!sw || sw.phase !== "found" || !sw.list.length) return;
+    if (!sw || sw.phase !== "found" || !sw.list.length || (bl && bl.phase === "running")) return;
     sw.phase = "running"; sw.done = 0; draw();
     for (const x of sw.list) {
       if (sw.stop) { swLog("Stopped."); break; }
@@ -310,6 +313,115 @@
     sw.phase = "done";
     swLog(`Done: swapped ${sw.done} of ${sw.list.length}.`);
     try { refreshFabs(); } catch (_) {}
+  }
+
+  // ---------- bulk list from the transfer list ----------
+  // Pick ratings among the cards sitting on your transfer list (not listed now, not sold), set a Buy Now for
+  // each, review the cards, and list them all. The start price is one step under the Buy Now, as FUTNEXT does.
+  // Special cards are left out unless ticked, so one isn't sold at its rating's fodder price by accident.
+  let bl = null;
+  const BKEY = "gx-bulk-v1";
+  const DUR = [[3600, "1 hour"], [10800, "3 hours"], [21600, "6 hours"], [43200, "12 hours"], [86400, "1 day"], [259200, "3 days"]];
+  const loadB = () => { let o = {}; try { o = JSON.parse(localStorage.getItem(BKEY) || "{}") || {}; } catch (_) {} return Object.assign({ prices: {}, duration: 3600 }, o); };
+  const saveB = o => { try { localStorage.setItem(BKEY, JSON.stringify(o)); } catch (_) {} };
+  const blLog = m => { bl.log.unshift(new Date().toLocaleTimeString() + "  " + m); bl.log.length = Math.min(bl.log.length, 150); draw(); };
+  const toStep = v => { v = Math.floor(Number(v) || 0); if (v < 150) return 0; const inc = tiers().find(t => v >= t.min).inc; return Math.min(15000000, Math.floor(v / inc) * inc); };
+  const prevStep = v => { const u = v - 1, inc = u < 150 ? 150 : tiers().find(t => u >= t.min).inc; return Math.max(150, v - inc); };
+  const listable = it => { const a = auction(it) || {}; return is(it, "isPlayer") && is(it, "isTradeable") && !is(it, "isLimitedUse") && a.tradeState !== "active" && a.tradeState !== "closed"; };
+
+  async function findBulk() {
+    const old = bl;
+    bl = { phase: "finding", items: [], on: (old && old.on) || {}, specials: !!(old && old.specials), skip: new Set(), log: [] }; draw();
+    try {
+      const t = await observe(svc().Item.requestTransferItems());
+      if (!t || !t.success) throw new Error(`EA didn't return your transfer list (status ${errOf(t)})`);
+      bl.items = itemsOf(t).filter(listable).map(it => ({ it, name: nameOf(it), r: it.rating, special: it.rareflag > 1 }));
+      bl.phase = "pick";
+    } catch (e) { bl.phase = "pick"; blLog("Couldn't read the transfer list: " + (e.message || e)); }
+    draw();
+  }
+  // The cards the current choices would list, highest rating first.
+  function bulkPlan() {
+    const P = loadB().prices;
+    return bl.items.filter(x => bl.on[x.r] && toStep(P[x.r]) >= 200 && (bl.specials || !x.special))
+      .map(x => Object.assign(x, { price: toStep(P[x.r]) })).sort((a, b) => b.r - a.r || a.name.localeCompare(b.name));
+  }
+  async function doBulk() {
+    if (!bl || bl.phase !== "review" || (sw && sw.phase === "running")) return;
+    const todo = bl.plan.filter(x => !bl.skip.has(String(x.it.id))), duration = loadB().duration;
+    if (!todo.length) return;
+    Object.assign(bl, { phase: "running", todo, done: 0, sum: 0, stop: false }); draw();
+    const limits = new Map(); // EA's price range, asked once per card
+    let bad = 0;
+    try {
+      for (const x of todo) {
+        if (bl.stop) { blLog("Stopped."); break; }
+        if (!listable(x.it)) { x.st = "skipped"; blLog(`${x.name} (${x.r}): already listed or gone, skipped.`); continue; }
+        await sleep(gap(1000, 2000));
+        if (bl.stop) { blLog("Stopped."); break; }
+        const def = x.it.definitionId;
+        if (!limits.has(def)) {
+          let L = null;
+          try {
+            if (!x.it._itemPriceLimits && svc().Item.requestMarketData) await observe(svc().Item.requestMarketData(x.it));
+            L = x.it._itemPriceLimits || null;
+          } catch (_) {}
+          limits.set(def, L);
+        }
+        const L = limits.get(def);
+        let from = prevStep(x.price);
+        if (L && L.maximum > 0 && x.price > L.maximum) { x.st = "skipped"; blLog(`${x.name} (${x.r}): ${fmt(x.price)} is over EA's highest price for this card (${fmt(L.maximum)}), skipped.`); continue; }
+        if (L && L.minimum > 0 && from < L.minimum) { x.st = "skipped"; blLog(`${x.name} (${x.r}): ${fmt(x.price)} is too low, EA's lowest price for this card is ${fmt(L.minimum)}, skipped.`); continue; }
+        if (bl.stop) { blLog("Stopped."); break; }
+        const r = await observe(svc().Item.list(x.it, from, x.price, duration));
+        if (r && r.success) { bad = 0; bl.done++; bl.sum += x.price; x.st = "listed"; blLog(`Listed ${x.name} (${x.r}) for ${fmt(x.price)}.`); continue; }
+        const code = errOf(r);
+        x.st = "refused";
+        blLog(`${x.name} (${x.r}): EA refused the listing (status ${code}).`);
+        if (STOP_ON[code]) { blLog(`Stopped: ${STOP_ON[code]}.`); break; }
+        if (++bad >= 3) { blLog("Stopped: EA refused 3 listings in a row."); break; }
+      }
+    } catch (e) { blLog("Stopped by an error: " + (e.message || e)); }
+    bl.phase = "done";
+    blLog(`Done: listed ${bl.done} of ${todo.length}, ${fmt(bl.sum)} coins if all sell (${fmt(bl.sum * 0.95)} after EA's 5% tax).`);
+    try { refreshFabs(); } catch (_) {}
+  }
+  // The line under the ratings; updated on its own while typing, so the boxes keep their focus.
+  function bulkSum() {
+    const el = root && root.querySelector(".blsum"), btn = root && root.querySelector("[data-a=blreview]");
+    if (!el || !bl) return;
+    const plan = bulkPlan(), P = loadB().prices;
+    const low = Object.keys(bl.on).filter(r => bl.on[r] && bl.items.some(x => String(x.r) === r) && toStep(P[r]) < 200);
+    const rounded = Object.keys(bl.on).filter(r => bl.on[r] && toStep(P[r]) >= 200 && toStep(P[r]) !== Number(P[r]));
+    el.textContent = `${plan.length} card${plan.length === 1 ? "" : "s"}, ${fmt(plan.reduce((t, x) => t + x.price, 0))} coins in total.` +
+      (low.length ? ` Set a price of 200 or more for: ${low.join(", ")}.` : "") +
+      (rounded.length ? ` Rounded down to a price EA allows: ${rounded.map(r => `${r} at ${fmt(toStep(P[r]))}`).join(", ")}.` : "");
+    btn.disabled = !plan.length; btn.textContent = `Review ${plan.length} card${plan.length === 1 ? "" : "s"}\u2026`;
+  }
+  function bulkHtml() {
+    const B = loadB(), dur = (DUR.find(d => d[0] === B.duration) || DUR[0])[1], head = right => `<div class="row"><div><h2>Bulk list</h2><div class="mut small">Lists the cards on your transfer list by rating. Cards already listed or sold are left alone.</div></div><span class="sp"></span>${right}<button class="btn" data-a="close">Close</button></div>`;
+    const logs = bl && bl.log.length ? `<pre>${esc(bl.log.join("\n"))}</pre>` : "";
+    if (!bl || bl.phase === "finding") return `<div class="card">${head("")}<p class="mut">Reading your transfer list\u2026</p></div>`;
+    if (bl.phase === "pick") {
+      const by = new Map();
+      for (const x of bl.items) { const g = by.get(x.r) || { n: 0, sp: 0 }; if (x.special) g.sp++; else g.n++; by.set(x.r, g); }
+      const rows = [...by].sort((a, b) => b[0] - a[0]).map(([r, g]) => `<tr><td><input type="checkbox" data-blon="${r}" ${bl.on[r] ? "checked" : ""} style="width:auto"></td><td><b>${r}</b></td><td>${g.n}</td><td>${g.sp || ""}</td><td><input type="number" inputmode="numeric" data-blprice="${r}" value="${B.prices[r] || ""}" step="50" min="200" placeholder="price"></td></tr>`).join("");
+      return `<div class="card">${head('<button class="btn" data-a="blfind">Refresh</button>')}
+        ${rows ? `<table><tr><th></th><th>Rating</th><th>Regular</th><th>Special</th><th>Buy Now each</th></tr>${rows}</table>
+        <div class="row" style="margin-top:12px"><label>For <select data-bldur>${DUR.map(([v, l]) => `<option value="${v}" ${v === B.duration ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label><input type="checkbox" data-blsp ${bl.specials ? "checked" : ""} style="width:auto"> Include special cards at the same price</label></div>
+        <div class="row" style="margin-top:12px"><span class="mut small blsum" style="flex:1"></span><button class="btn pri" data-a="blreview" disabled>Review\u2026</button></div>` : `<p class="mut">No cards to list: nothing on your transfer list is waiting to be listed.</p>`}${logs}</div>`;
+    }
+    const review = bl.phase === "review", list = review ? bl.plan.filter(x => !bl.skip.has(String(x.it.id))) : bl.todo;
+    const tag = x => (x.st === "listed" ? '<span class="tag ok">listed</span>' : x.st ? `<span class="tag own">${x.st}</span>` : "");
+    const total = list.reduce((t, x) => t + x.price, 0);
+    return `<div class="card">${head(bl.phase === "running" ? '<button class="btn stop" data-a="blstop">Stop</button>' : "")}
+      ${review ? `<div class="note"><b>List ${list.length} card${list.length === 1 ? "" : "s"} for ${dur}?</b> ${fmt(total)} coins if all sell, ${fmt(total * 0.95)} after EA's 5% tax. A listing can't be cancelled once it's up. The start price is one step under the Buy Now.
+        <div class="row" style="margin-top:8px"><button class="btn pri" data-a="bldo" ${list.length ? "" : "disabled"}>Yes, list ${list.length}</button><button class="btn" data-a="blback">Back</button></div></div>`
+        : `<div class="row" style="margin-top:10px"><span>Listed <b>${bl.done}</b> of <b>${list.length}</b></span>${bl.phase === "done" ? '<button class="btn" data-a="blfind">List more</button>' : ""}</div>`}
+      ${logs}
+      <table><tr><th>Card</th><th>OVR</th><th>Start</th><th>Buy Now</th><th></th></tr>${list.map(x => `<tr><td>${esc(x.name)}${x.special ? ' <span class="tag">special</span>' : ""}</td><td>${x.r}</td><td>${fmt(prevStep(x.price))}</td><td>${fmt(x.price)}</td><td>${review ? `<button class="x" data-blskip="${esc(x.it.id)}" title="Leave ${esc(x.name)} out">\u2715</button>` : tag(x)}</td></tr>`).join("")}</table>
+    </div>`;
   }
 
   async function start() {
@@ -366,14 +478,17 @@
   }
 
   // ---------- screens ----------
-  // The STOCK CLUB button on the Transfers hub, market search and watch list; SWAP UNTRADEABLES on the transfer list.
+  // The STOCK CLUB button on the Transfers hub, market search and watch list; SWAP UNTRADEABLES and BULK LIST on the transfer list.
   const live = { stock: new Set(), swap: new Set() };
   function refreshFabs() {
     ensure();
     const stockBusy = run && !run.done, swapBusy = sw && sw.phase === "running";
     fab.hidden = !(live.stock.size || stockBusy);
+    const listBusy = bl && bl.phase === "running";
     swFab.hidden = !(live.swap.size || swapBusy);
-    if (!live.stock.size && !live.swap.size && !stockBusy && !swapBusy) closePanel();
+    blFab.hidden = !(live.swap.size || listBusy);
+    blFab.style.bottom = fab.hidden ? "124px" : "176px";
+    if (!live.stock.size && !live.swap.size && !stockBusy && !swapBusy && !listBusy) closePanel();
   }
   function hook(name, kind) {
     const C = window[name];
@@ -392,12 +507,13 @@
   const timer = setInterval(() => { if (SCREENS.map(([n, k]) => hook(n, k)).every(Boolean) || ++tries > 300) clearInterval(timer); }, 1000);
 
   // ---------- panel ----------
-  let host = null, root = null, fab = null, swFab = null, view = "stock";
+  let host = null, root = null, fab = null, swFab = null, blFab = null, view = "stock";
   const CSS = `
     :host{all:initial} [hidden]{display:none!important}
-    .fab,.swfab{position:fixed;right:18px;bottom:124px;z-index:2147483000;background:#7c5cff;color:#fff;border:0;border-radius:24px;padding:11px 18px;font:800 13px/1 system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer}
+    .fab,.swfab,.blfab{position:fixed;right:18px;bottom:124px;z-index:2147483000;background:#7c5cff;color:#fff;border:0;border-radius:24px;padding:11px 18px;font:800 13px/1 system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer}
     .fab.on{background:#22e3c3;color:#04201b}
     .swfab{background:#1d6ff2;bottom:72px}
+    .blfab{background:#0f9d6b}
     .wrap{position:fixed;inset:0;z-index:2147483001;background:rgba(3,8,16,.72);display:flex;align-items:flex-start;justify-content:center;overflow:auto;font:14px/1.4 system-ui,sans-serif;color:#e8f0fb}
     .card{background:#0c1626;border:1px solid #23344f;border-radius:16px;margin:28px 12px;width:min(760px,100%);padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
     h2{margin:0 0 4px;font-size:20px}.mut{color:#8ea3bd}.small{font-size:12px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}
@@ -419,16 +535,19 @@
     host.id = "gx-stock-host";
     document.documentElement.appendChild(host);
     root = host.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${CSS}</style><button class="fab" hidden>STOCK CLUB</button><button class="swfab" hidden>SWAP UNTRADEABLES</button><div class="wrap" hidden></div>`;
+    root.innerHTML = `<style>${CSS}</style><button class="fab" hidden>STOCK CLUB</button><button class="swfab" hidden>SWAP UNTRADEABLES</button><button class="blfab" hidden>BULK LIST</button><div class="wrap" hidden></div>`;
     fab = root.querySelector(".fab");
     swFab = root.querySelector(".swfab");
+    blFab = root.querySelector(".blfab");
+    blFab.addEventListener("click", () => { view = "bulk"; root.querySelector(".wrap").hidden = false; if (bl && (bl.phase === "running" || bl.phase === "finding")) draw(); else findBulk(); });
     fab.addEventListener("click", () => { view = "stock"; root.querySelector(".wrap").hidden = false; draw(); });
     swFab.addEventListener("click", () => { view = "swap"; root.querySelector(".wrap").hidden = false; draw(); if (!sw || sw.phase === "done" || (sw.phase === "found" && !sw.list.length)) findSwaps(); });
     const wrap = root.querySelector(".wrap");
     wrap.addEventListener("click", e => {
-      const t = e.target.closest("[data-a],[data-del]");
+      const t = e.target.closest("[data-a],[data-del],[data-blskip]");
       if (!t) { if (e.target === wrap) closePanel(); return; }
       const s = load();
+      if (t.dataset.blskip) { bl.skip.add(t.dataset.blskip); draw(); return; }
       if (t.dataset.del) { s.list = s.list.filter(p => p.key !== t.dataset.del); save(s); draw(); return; }
       const a = t.dataset.a;
       if (a === "close") closePanel();
@@ -440,6 +559,11 @@
       else if (a === "dropowned") dropOwned();
       else if (a === "import") root.querySelector("input[type=file]").click();
       else if (a === "clear") { if (confirmClear()) { s.list = []; save(s); draw(); } }
+      else if (a === "blfind") findBulk();
+      else if (a === "blreview") { bl.plan = bulkPlan(); bl.skip = new Set(); bl.log = []; bl.phase = "review"; draw(); }
+      else if (a === "blback") { bl.phase = "pick"; draw(); }
+      else if (a === "bldo") doBulk();
+      else if (a === "blstop") { bl.stop = true; blLog("Stopping\u2026"); }
       else if (a === "findswaps") findSwaps();
       else if (a === "doswaps") doSwaps();
       else if (a === "stopswaps" && sw) sw.stop = true;
@@ -447,6 +571,12 @@
     });
     wrap.addEventListener("input", async e => {
       const t = e.target;
+      if (t.dataset.blprice) { // typing a price also ticks its rating
+        const B = loadB(), r = t.dataset.blprice, box = root.querySelector(`[data-blon="${r}"]`);
+        B.prices[r] = Number(t.value) || 0; saveB(B);
+        bl.on[r] = B.prices[r] > 0; if (box) box.checked = bl.on[r];
+        bulkSum(); return;
+      }
       if (!t.classList.contains("pl")) return;
       form.plText = t.value;
       const q = t.value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -457,6 +587,10 @@
     });
     wrap.addEventListener("change", async e => {
       const t = e.target, s = load();
+      if (t.dataset.blprice) return;
+      if (t.dataset.blon) { bl.on[t.dataset.blon] = t.checked; bulkSum(); return; }
+      if (t.dataset.blsp != null) { bl.specials = t.checked; bulkSum(); return; }
+      if (t.dataset.bldur != null) { const B = loadB(); B.duration = Number(t.value); saveB(B); return; }
       if (t.type === "file" && t.files && t.files[0]) {
         try {
           const added = importFutnext(JSON.parse(await t.files[0].text()));
@@ -584,8 +718,10 @@
     fab.classList.toggle("on", !!going);
     fab.textContent = going ? `STOCKING \u00b7 ${run.bought} bought \u00b7 ${run.searches} searches` : "STOCK CLUB";
     if (swFab) swFab.textContent = sw && sw.phase === "running" ? `SWAPPING \u00b7 ${sw.done || 0} of ${sw.list.length}` : "SWAP UNTRADEABLES";
+    if (blFab) blFab.textContent = bl && bl.phase === "running" ? `LISTING \u00b7 ${bl.done} of ${bl.todo.length}` : "BULK LIST";
     const wrap = root.querySelector(".wrap");
     if (wrap.hidden) return;
+    if (view === "bulk") { wrap.innerHTML = bulkHtml(); bulkSum(); return; }
     if (view === "swap") { wrap.innerHTML = swapHtml(going); return; }
     const st = id => {
       const v = run && run.status[id];
