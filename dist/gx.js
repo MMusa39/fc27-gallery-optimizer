@@ -5631,8 +5631,27 @@ window.GallerySolver = (${solverSrc})(window);
       if (!t || !t.success) throw new Error(`EA didn't return your transfer list (status ${errOf(t)})`);
       bl.items = itemsOf(t).filter(listable).map(it => ({ it, name: nameOf(it), r: it.rating, special: it.rareflag > 1 }));
       bl.phase = "pick";
+      loadFutnext(bl);
     } catch (e) { bl.phase = "pick"; blLog("Couldn't read the transfer list: " + (e.message || e)); }
     draw();
+  }
+  // FUTNEXT's market price for each card, fetched in the background (cached for an hour like everywhere else).
+  // b.fn: null while loading, false when FUTNEXT isn't in this browser, else { definitionId: price }.
+  async function loadFutnext(b) {
+    b.fn = null;
+    let fn = false;
+    try {
+      const api = A();
+      if (b.items.length && api.futnextHere && await api.futnextHere()) fn = (await api.getPrices([...new Set(b.items.map(x => String(x.it.definitionId)))])).prices || {};
+    } catch (_) {}
+    b.fn = fn;
+    if (bl === b && b.phase !== "pick" && b.phase !== "finding") draw(); // not while choosing: a redraw would take the focus from the price boxes
+  }
+  function fnCell(x) {
+    if (bl.fn == null) return '<span class="mut">\u2026</span>';
+    const v = bl.fn && bl.fn[String(x.it.definitionId)];
+    if (!(v > 0)) return '<span class="mut">\u2013</span>';
+    return x.price < v ? `<span class="under" title="Your Buy Now is ${fmt(v - x.price)} under FUTNEXT's price">${fmt(v)}</span>` : fmt(v);
   }
   // The cards the current choices would list, highest rating first.
   function bulkPlan() {
@@ -5714,7 +5733,8 @@ window.GallerySolver = (${solverSrc})(window);
         <div class="row" style="margin-top:8px"><button class="btn pri" data-a="bldo" ${list.length ? "" : "disabled"}>Yes, list ${list.length}</button><button class="btn" data-a="blback">Back</button></div></div>`
         : `<div class="row" style="margin-top:10px"><span>Listed <b>${bl.done}</b> of <b>${list.length}</b></span>${bl.phase === "done" ? '<button class="btn" data-a="blfind">List more</button>' : ""}</div>`}
       ${logs}
-      <table><tr><th>Card</th><th>OVR</th><th>Start</th><th>Buy Now</th><th></th></tr>${list.map(x => `<tr><td>${esc(x.name)}${x.special ? ' <span class="tag">special</span>' : ""}</td><td>${x.r}</td><td>${fmt(prevStep(x.price))}</td><td>${fmt(x.price)}</td><td>${review ? `<button class="x" data-blskip="${esc(x.it.id)}" title="Leave ${esc(x.name)} out">\u2715</button>` : tag(x)}</td></tr>`).join("")}</table>
+      ${bl.fn === false ? `<div class="mut small" style="margin-top:8px">No FUTNEXT prices: the FUTNEXT enhancer isn't answering in this browser.</div>` : bl.fn ? `<div class="mut small" style="margin-top:8px">FUTNEXT prices in <span class="under">orange</span> are higher than your Buy Now.</div>` : ""}
+      <table><tr><th>Card</th><th>OVR</th><th>FUTNEXT</th><th>Start</th><th>Buy Now</th><th></th></tr>${list.map(x => `<tr><td>${esc(x.name)}${x.special ? ' <span class="tag">special</span>' : ""}</td><td>${x.r}</td><td>${fnCell(x)}</td><td>${fmt(prevStep(x.price))}</td><td>${fmt(x.price)}</td><td>${review ? `<button class="x" data-blskip="${esc(x.it.id)}" title="Leave ${esc(x.name)} out">\u2715</button>` : tag(x)}</td></tr>`).join("")}</table>
     </div>`;
   }
 
@@ -5808,6 +5828,7 @@ window.GallerySolver = (${solverSrc})(window);
     .fab.on{background:#22e3c3;color:#04201b}
     .swfab{background:#1d6ff2;bottom:72px}
     .blfab{background:#0f9d6b}
+    .under{color:#ffb454;font-weight:700}
     .wrap{position:fixed;inset:0;z-index:2147483001;background:rgba(3,8,16,.72);display:flex;align-items:flex-start;justify-content:center;overflow:auto;font:14px/1.4 system-ui,sans-serif;color:#e8f0fb}
     .card{background:#0c1626;border:1px solid #23344f;border-radius:16px;margin:28px 12px;width:min(760px,100%);padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
     h2{margin:0 0 4px;font-size:20px}.mut{color:#8ea3bd}.small{font-size:12px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}

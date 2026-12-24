@@ -1344,6 +1344,8 @@ with sync_playwright() as p:
               const tl = [card(1, 86, 1, 'expired'), card(2, 86, 0, null), card(3, 86, 3, null), card(4, 86, 1, 'active'), card(5, 86, 1, 'closed'), card(6, 86, 1, null, false),
                 card(7, 87, 1, null), card(8, 87, 1, null, true, [10000, 90000]), card(9, 87, 1, null), card(10, 88, 1, null)];
               window.__bl = { lists: [], market: [] };
+              window.__gxApi.futnextHere = async () => true;
+              window.__gxApi.getPrices = ids => new Promise(res => { window.__bl.asked = ids; window.__bl.give = () => res({ prices: { 9001: 4000, 9002: 2500, 9007: 0 }, asked: 1, failed: 0 }); });
               S.Item.requestTransferItems = () => obs({ success: true, status: 200, response: { items: tl } });
               S.Item.requestMarketData = it => { window.__bl.market.push(it.id); it._itemPriceLimits = it._lim; return obs({ success: true, status: 200 }); };
               S.Item.list = (it, from, bin, dur) => { window.__bl.lists.push([it.id, from, bin, dur]); it._auction.tradeState = 'active'; return obs({ success: true, status: 200 }); };
@@ -1360,6 +1362,13 @@ with sync_playwright() as p:
             sh.locator("select[data-bldur]").select_option("10800")
             sh.locator("button[data-a=blreview]", has_text="Review 5 cards").click()  # the special 86 is left out
             assert xp.evaluate("window.__bl.lists.length") == 0
+            fcell = lambda n: sh.locator(f"tr:has(button[data-blskip='{n[4:]}'])").locator("td").nth(2)
+            assert fcell("Card1").inner_text() == "\u2026"                              # still loading: the review doesn't wait
+            assert len(xp.evaluate("window.__bl.asked")) == 7
+            xp.evaluate("window.__bl.give()")
+            sh.locator(".under", has_text="4,000").wait_for(timeout=5000)             # above my 3,000: highlighted
+            assert fcell("Card2").inner_text() == "2,500" and fcell("Card2").locator(".under").count() == 0
+            assert fcell("Card7").inner_text() == "\u2013"                              # no price known
             sh.locator("button[data-blskip='9']").click()
             sh.locator("button[data-a=bldo]", has_text="Yes, list 4").click()
             sh.locator("text=Done: listed 3 of 4").wait_for(timeout=10000)
@@ -1384,7 +1393,7 @@ with sync_playwright() as p:
             blr = xp.evaluate("window.__bl.lists")
             assert len(blr) == 1 and "EA wants a captcha" in sh.locator("pre").inner_text(), blr
             sh.locator("button[data-a=close]").click()
-            print("ok  bulk list: ratings on the transfer list with a price each, review first, then lists each card (start one step under); leaves out listed, sold, untradeable and (unless ticked) special cards, prices outside EA's range, and stops on a captcha")
+            print("ok  bulk list: ratings on the transfer list with a price each, review first (with each card's FUTNEXT price, highlighted when it's above yours), then lists each card (start one step under); leaves out listed, sold, untradeable and (unless ticked) special cards, prices outside EA's range, and stops on a captcha")
             xp.evaluate("() => { window.__tlv.viewWillDisappear(); window.__svv.viewWillDisappear(); }")
             assert xp.evaluate("window.__baseLeft") == 2
             sh.locator(".swfab").wait_for(state="hidden", timeout=5000)

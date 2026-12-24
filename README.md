@@ -154,7 +154,7 @@ The **STOCK CLUB** button appears on the Transfers screens. Add players by name 
 
 ## Bulk list
 
-**BULK LIST** (the green button on the Transfer List screen) shows the ratings of the cards waiting on your transfer list (not listed now, not sold). Tick ratings, set a Buy Now for each and a duration, then **Review**: it shows every card with its price, and ✕ leaves one out. **Yes, list N** lists them 1–2 s apart, with the start price one step under the Buy Now. Special cards are left out unless you tick **Include special cards**. A card whose price is outside EA's range for it is skipped, and the run stops on a captcha or other EA stop code, or after 3 refusals in a row.
+**BULK LIST** (the green button on the Transfer List screen) shows the ratings of the cards waiting on your transfer list (not listed now, not sold). Tick ratings, set a Buy Now for each and a duration, then **Review**: it shows every card with its FUTNEXT price (orange when it's higher than your Buy Now; needs the FUTNEXT enhancer in the same browser) and your price, and ✕ leaves one out. **Yes, list N** lists them 1–2 s apart, with the start price one step under the Buy Now. Special cards are left out unless you tick **Include special cards**. A card whose price is outside EA's range for it is skipped, and the run stops on a captcha or other EA stop code, or after 3 refusals in a row.
 
 ## Keeping the repo private
 
