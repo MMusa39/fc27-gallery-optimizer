@@ -3637,14 +3637,14 @@ window.GallerySolver = (${solverSrc})(window);
       const label = reqLabel(r);
       const add = q => out.push(Object.assign(q, { idx, label, raw: r }));
       // "every player matches" -> no player may fail; otherwise count the matching players
-      const countOf = (match, sensitive) => all
+      const countOf = (match, sensitive, rarity) => all
         ? add({ type: "count", op: "<=", value: 0, match: c => !match(c), ratingSensitive: sensitive })
-        : add({ type: "count", op, value: r.count, match, ratingSensitive: sensitive });
+        : add({ type: "count", op, value: r.count, match, ratingSensitive: sensitive, rarity });
       if (!entries.length) return;
       if (entries.length > 1) { // several kinds in one rule: "players from X or Y"
-        const ms = entries.map(([k, v]) => FIELD[k] ? (c => v.includes(c[FIELD[k]])) : k === 18 ? (c => v.includes(c.rareflag)) : null);
+        const ms = entries.map(([k, v]) => FIELD[k] ? (c => v.includes(c[FIELD[k]])) : k === 18 || k === 21 ? (c => v.includes(c.rareflag)) : k === 25 ? (c => (c.groups || []).some(g => v.includes(Number(g)))) : k === 15 ? (c => M.isIcon(c)) : null);
         if (ms.some(m => !m)) return skipped.push({ idx, label });
-        return countOf(c => ms.some(m => m(c)));
+        return countOf(c => ms.some(m => m(c)), false, entries.some(([k]) => [15, 18, 21, 25].includes(k)));
       }
       const [key, v] = entries[0];
       switch (key) {
@@ -3652,9 +3652,9 @@ window.GallerySolver = (${solverSrc})(window);
         case 35: add({ type: "chem", op, value: v[0] }); break;
         case 36: add({ type: "playerChem", op: ">=", value: v[0] }); break;
         case 10: case 11: case 12: { const f = FIELD[key]; countOf(c => v.includes(c[f])); break; }
-        case 21: case 18: countOf(c => v.includes(c.rareflag)); break;
-        case 25: countOf(c => (c.groups || []).some(g => v.includes(Number(g)))); break;
-        case 15: countOf(c => M.isIcon(c)); break;
+        case 21: case 18: countOf(c => v.includes(c.rareflag), false, true); break;
+        case 25: countOf(c => (c.groups || []).some(g => v.includes(Number(g))), false, true); break;
+        case 15: countOf(c => M.isIcon(c), false, true); break;
         case 30: countOf(c => c.firstOwner); break;
         case 3: { // player quality: bronze 1, silver 2, gold 3
           const q = v[0];
@@ -3731,7 +3731,7 @@ window.GallerySolver = (${solverSrc})(window);
       return new Set(sq ? sq.getPlayers().map(p => p.item && String(p.item.id)).filter(Boolean) : []);
     } catch (_) { return new Set(); }
   }
-  async function gatherCards(f, say) {
+  async function gatherCards(f, say, leftOut) {
     const api = A();
     say("Reading your club…");
     const club = await api.pageAll(c => svc().Club.search(c), "club");
@@ -3745,9 +3745,10 @@ window.GallerySolver = (${solverSrc})(window);
       if (!it || (it.isPlayer && !it.isPlayer())) continue;
       const c = toCard(it);
       c.storage = inStorage.has(it.id);
-      if (seen.has(c.id) || c.loan || c.academy) continue;
+      if (seen.has(c.id)) continue;
       seen.add(c.id);
-      if (active.has(c.id)) continue;
+      const out = c.loan ? "on loan" : c.academy ? "in an evolution" : active.has(c.id) ? "in your active squad" : "";
+      if (out) { if (leftOut) leftOut.push({ c, why: out }); continue; }
       cards.push(c);
     }
     return cards;
@@ -3767,13 +3768,15 @@ window.GallerySolver = (${solverSrc})(window);
     } catch (_) { return {}; }
   };
   const saveP = o => { try { localStorage.setItem(pkey(), JSON.stringify(o)); } catch (_) {} };
+  // Special cards: all, or (when off) only the types you allow, plus whatever the SBC itself requires.
+  const spOk = (c, f) => f.specials || c.rareflag <= 1 || (f.spTypes || []).includes(c.rareflag);
   function applyFilters(cards, f) {
     const prot = loadP();
     return cards.filter(c => !(!c.buy && prot[c.definitionId]) &&
       c.rating >= f.minRating && c.rating <= f.maxRating &&
       (!f.untradeableOnly || !c.tradeable) &&
       f.quality.includes(tierOf(c)) &&
-      (f.specials || c.rareflag <= 1) &&
+      spOk(c, f) &&
       !f.excluded.includes(c.id));
   }
   // What a card costs to use: tradeable cards their sell value (FUTNEXT price), untradeables nothing.
@@ -3839,6 +3842,32 @@ window.GallerySolver = (${solverSrc})(window);
   // ---------- cards to buy ----------
   // Every card on the market (saved by Gallery Sync), priced through FUTNEXT. Only a shortlist is
   // priced: the likely-cheap cards for each rating and slot position, and cards that meet a rule.
+  // ---------- rules that need particular cards (a TOTW, a league, ...) ----------
+  const needsCards = q => q.type === "count" && q.op !== "<=" && q.value > 0;
+  // With "Allow special cards" off, an SBC that demands a special card (min. 1 TOTW) still gets exactly that
+  // many: returns the special cards that rule allows, and how many in total.
+  function requiredSpecials(all, cards, reqs, f) {
+    if (f.specials) return { cards: [], n: 0 };
+    const rules = reqs.filter(q => needsCards(q) && q.rarity && !cards.some(q.match));
+    const extra = rules.length ? applyFilters(all, Object.assign({}, f, { specials: true })).filter(c => !spOk(c, f) && rules.some(q => q.match(c))) : [];
+    return { cards: extra, n: extra.length ? rules.reduce((t, q) => t + q.value, 0) : 0 };
+  }
+  // Why a rule can't be met: which of your matching cards each filter is keeping out.
+  function whyMissing(all, leftOut, usable, reqs, f) {
+    const prot = loadP(), ok = new Set(usable.map(c => c.id)), notes = [];
+    const why = c => prot[c.definitionId] ? "on your never-use list" : f.excluded.includes(c.id) ? "excluded" : c.rating > f.maxRating ? `rated above your maximum of ${f.maxRating}` : c.rating < f.minRating ? `rated below your minimum of ${f.minRating}`
+      : f.untradeableOnly && c.tradeable ? "tradeable (you're using untradeables only)" : !f.quality.includes(tierOf(c)) ? "a quality you've unticked" : !spOk(c, f) ? "special cards you haven't allowed" : "";
+    for (const q of reqs.filter(needsCards)) {
+      const have = new Set(all.filter(c => ok.has(c.id) && q.match(c)).map(c => c.playerId)).size;
+      if (have >= q.value) continue;
+      const by = new Map();
+      for (const x of [...all.filter(c => !ok.has(c.id)).map(c => ({ c, why: why(c) })), ...leftOut]) if (x.why && q.match(x.c)) by.set(x.why, (by.get(x.why) || 0) + 1);
+      notes.push(`\u201c${q.label || "A requirement"}\u201d needs ${q.value} and ${have ? `only ${have} can be used` : "none can be used"}. ` + (by.size
+        ? `You also have ${[...by].map(([w, n]) => `${n} ${w}`).join(", ")}.`
+        : `No ${have ? "other " : ""}matching card was found in your club${f.storage ? " or SBC storage" : " (SBC storage isn't included)"}.`));
+    }
+    return notes.join(" ");
+  }
   const POSID = { GK: 0, RWB: 2, RB: 3, CB: 5, LB: 7, LWB: 8, CDM: 10, RM: 12, CM: 14, LM: 16, CAM: 18, CF: 21, RW: 23, ST: 25, LW: 27 };
   const posIdOf = n => { if (typeof n === "number") return n; const E = window.PlayerPosition, v = E && E[n]; return typeof v === "number" ? v : POSID[n]; };
   async function marketPool(f, club, reqs, slots, say) {
@@ -3956,7 +3985,7 @@ window.GallerySolver = (${solverSrc})(window);
 
   // ---------- panel ----------
   const KEY = "gx-sbc-filters-v1";
-  const defaults = { minRating: 40, maxRating: 99, untradeableOnly: false, quality: [1, 2, 3], specials: true, excludeActive: true, storage: true, excluded: [], seconds: 8, buyIfNeeded: true, buyAlways: false, liveCheck: true,
+  const defaults = { minRating: 40, maxRating: 99, untradeableOnly: false, quality: [1, 2, 3], specials: true, spTypes: [], excludeActive: true, storage: true, excluded: [], seconds: 8, buyIfNeeded: true, buyAlways: false, liveCheck: true,
     mode: "cheap", rbIgnorePos: true, rbSort: "asc", rbStorageFirst: true, rbMaxRounds: 20 };
   const loadF = () => { try { return Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { return Object.assign({}, defaults); } };
   const saveF = f => { try { localStorage.setItem(KEY, JSON.stringify(f)); } catch (_) {} };
@@ -4039,6 +4068,18 @@ window.GallerySolver = (${solverSrc})(window);
     if (state.view === "protect") drawPList();
   }
   const rarityLabel = rf => { if (!(rf > 1)) return ""; try { const t = svc().Localization.localize("item.raretype" + rf); return t && !/raretype/.test(t) ? t : ""; } catch (_) { return ""; } };
+  // The special types to choose from: every one in the synced card list; without a sync, just TOTW.
+  let spList = null;
+  function spOptions() {
+    if (!spList) {
+      spList = [3];
+      Promise.resolve(A().marketCards ? A().marketCards() : []).then(cs => {
+        const all = new Set([3]); for (const c of cs || []) if (c.rareflag > 1) all.add(c.rareflag);
+        if (all.size > 1) { spList = [...all]; if (!loadF().specials && !state.busy) draw(); }
+      }).catch(() => {});
+    }
+    return spList.map(rf => ({ rf, name: rarityLabel(rf) || (rf === 3 ? "Team of the Week" : "") })).filter(o => o.name).sort((a, b) => a.name.localeCompare(b.name));
+  }
   function protectHtml() {
     return `<div class="card">
       <div class="row"><div><h2>Never use in SBCs</h2><div class="mut small">Tick the cards the solver must never use, in any mode (Cheapest, Repeat, Work Area). It applies to every SBC and goes by card, so a player's other versions can still be used. Buy suggestions aren't affected. This list belongs to the FC account you're logged into.</div></div><span class="sp"></span><button class="btn pri" data-a="pdone">Done</button></div>
@@ -4134,7 +4175,8 @@ window.GallerySolver = (${solverSrc})(window);
         <label>Rating <input type="number" data-f="minRating" value="${f.minRating}" min="40" max="99"> to <input type="number" data-f="maxRating" value="${f.maxRating}" min="40" max="99"></label>
         <label><input type="checkbox" data-f="untradeableOnly" ${f.untradeableOnly ? "checked" : ""}> Only my untradeables (buys still suggested)</label>
         <label><input type="checkbox" data-q="1" ${q(1)}> Bronze <input type="checkbox" data-q="2" ${q(2)}> Silver <input type="checkbox" data-q="3" ${q(3)}> Gold</label>
-        <label><input type="checkbox" data-f="specials" ${f.specials ? "checked" : ""}> Allow special cards</label>
+        <label title="Off: only the special cards an SBC requires, and the types you allow here"><input type="checkbox" data-f="specials" ${f.specials ? "checked" : ""}> Allow all special cards</label>
+        ${f.specials ? "" : `<label style="flex-wrap:wrap">Only allow ${f.spTypes.map(rf => `<span class="tag">${esc(rarityLabel(rf) || "Type " + rf)} <button class="x" data-spdel="${rf}" title="Don't allow">\u2715</button></span>`).join("")}<select data-spadd><option value="">${f.spTypes.length ? "+ another type" : "ones the SBC requires, or add a type"}</option>${spOptions().filter(o => !f.spTypes.includes(o.rf)).map(o => `<option value="${o.rf}">${esc(o.name)}</option>`).join("")}</select></label>`}
         <label><input type="checkbox" data-f="excludeActive" ${f.excludeActive ? "checked" : ""}> Keep my active squad out</label>
         <label><input type="checkbox" data-f="storage" ${f.storage ? "checked" : ""}> Use SBC storage</label>
         ${repeat ? "" : `<label><input type="checkbox" data-f="buyIfNeeded" ${f.buyIfNeeded ? "checked" : ""}> Suggest cards to buy if my club can't do it</label>`}
@@ -4151,13 +4193,15 @@ window.GallerySolver = (${solverSrc})(window);
   function onChange(e) {
     const t = e.target, f = loadF();
     if (t.dataset.pf) { if (t.dataset.pf === "only") { state.ponly = t.checked; drawPList(); } return; }
+    if (t.dataset.spadd != null) { if (t.value) { f.spTypes = [...new Set([...f.spTypes, Number(t.value)])]; saveF(f); draw(); } return; }
     if (t.dataset.q) { const n = Number(t.dataset.q); f.quality = t.checked ? [...new Set([...f.quality, n])] : f.quality.filter(x => x !== n); }
     else if (t.dataset.f) f[t.dataset.f] = t.type === "checkbox" ? t.checked : t.tagName === "SELECT" ? t.value : Number(t.value);
     saveF(f);
+    if (t.dataset.f === "specials") draw();
     if (t.dataset.f === "mode") { state.result = null; state.check = null; state.msg = ""; draw(); }
   }
   function onClick(e) {
-    const t = e.target.closest("[data-a],[data-x],[data-combo],[data-mode],[data-protect],[data-pick]");
+    const t = e.target.closest("[data-a],[data-x],[data-combo],[data-mode],[data-protect],[data-pick],[data-spdel]");
     if (!t) { if (e.target.classList.contains("wrap")) closePanel(); return; }
     if (t.dataset.mode) { const f = loadF(); f.mode = t.dataset.mode; saveF(f); state.result = null; state.check = null; state.msg = ""; draw(); return; }
     if (t.dataset.protect) { // "never use" on a card in a solution: protect it and solve again without it
@@ -4173,6 +4217,7 @@ window.GallerySolver = (${solverSrc})(window);
       saveP(P); drawPList();
       return;
     }
+    if (t.dataset.spdel) { const f = loadF(); f.spTypes = f.spTypes.filter(x => x !== Number(t.dataset.spdel)); saveF(f); draw(); return; }
     if (t.dataset.combo != null) { comboNow(Number(t.dataset.combo)); return; }
     if (t.dataset.x) { const f = loadF(); f.excluded = [...new Set([...f.excluded, t.dataset.x])]; saveF(f); if (!work && f.mode === "repeat") repeatNow(); else solveNow(); return; }
     const a = t.dataset.a;
@@ -4410,7 +4455,13 @@ window.GallerySolver = (${solverSrc})(window);
       if (slots.some(s => s.pos == null)) throw new Error("Couldn't read this formation's positions.");
       const { reqs, skipped, playerCount } = parseReqs(ch, slots.length);
       if (playerCount && playerCount < slots.length) slots = slots.slice(0, playerCount); // only as many players as it asks for
-      const cards = applyFilters(await gatherCards(f, say), f);
+      const leftOut = [], all = await gatherCards(f, say, leftOut);
+      let cards = applyFilters(all, f), fBuy = f;
+      const must = requiredSpecials(all, cards, reqs, f);
+      if (must.n) {
+        cards = cards.concat(must.cards); fBuy = Object.assign({}, f, { specials: true });
+        reqs.push({ type: "count", op: "<=", value: must.n, match: c => !spOk(c, f), label: `At most ${must.n} other special` });
+      }
       const priced = await priceCards(cards, say);
       say(`Searching ${cards.length} cards…`);
       const eng = await engine();
@@ -4425,7 +4476,7 @@ window.GallerySolver = (${solverSrc})(window);
       let marketNote = "";
       if (!r.ok && canBuy && (f.buyIfNeeded || f.buyAlways)) {
         say(f.buyAlways ? "Looking at market prices…" : "Your club can't complete this. Looking for cards to buy…");
-        const m = await marketPool(f, cards, reqs, slots, say);
+        const m = await marketPool(fBuy, cards, reqs, slots, say);
         if (m.error) marketNote = m.error;
         else { say(`Searching ${cards.length} of your cards and ${m.cards.length} to buy…`); pool = cards.concat(m.cards); r = await run(pool); }
       }
@@ -4445,6 +4496,7 @@ window.GallerySolver = (${solverSrc})(window);
         r.estimated = r.squad.filter(q => q.card.estimated && !q.card.live).length;
       }
       if (!r.ok && skipped.length) r.reason = (r.reason || "No squad found") + ". Some requirements aren't modelled; see the list.";
+      if (!r.ok) { const w = whyMissing(all, leftOut, cards, reqs, f); if (w) r.reason = w + (marketNote ? " " + marketNote : ""); }
       if (r.ok && r.coins === 0) r.proven = true; // nothing can cost less than free
       state.result = r;
       state.msg = r.ok ? `Done in ${(r.ms / 1000).toFixed(1)} s${eng ? "" : " (no optimiser in this browser: search only)"}.` : "";
@@ -4494,35 +4546,59 @@ window.GallerySolver = (${solverSrc})(window);
       return { n, text: `${n} more${set.repeatabilityMode === "REFRESH" ? " (until it refreshes)" : ""}`, multi: set.challengesCount > 1 };
     } catch (_) { return { n: Infinity, text: "unknown" }; }
   }
-  function repeatPlan(cards, slots, reqs, f, cap) {
+  function repeatPlan(cards, slots, reqs, f, cap, special) {
     const order = (a, b) => (f.rbStorageFirst ? (b.storage ? 1 : 0) - (a.storage ? 1 : 0) : 0) ||
       (f.rbSort === "desc" ? b.rating - a.rating : a.rating - b.rating) ||
       (a.tradeable ? 1 : 0) - (b.tradeable ? 1 : 0) || (a.rareflag > 1 ? 1 : 0) - (b.rareflag > 1 ? 1 : 0);
     const pool = cards.slice().sort(order);
+    const mustPool = pool.concat((special || []).slice().sort(order)); // specials only for a rule that needs one
     const byRating = cards.slice().sort((a, b) => a.rating - b.rating || order(a, b));
     const fits = (c, pos) => f.rbIgnorePos || M.inPos(c, pos);
     const needRating = reqs.filter(q => q.type === "teamRating" && q.op !== "<=").reduce((m, q) => Math.max(m, q.value), 0);
+    const counts = reqs.filter(q => q.type === "count");
+    // Rules that need cards, scarcest first (one TOTW before ten golds): their places are filled first.
+    const need = counts.filter(needsCards).map(q => ({ q, n: mustPool.filter(q.match).length })).sort((a, b) => a.n - b.n).map(x => x.q);
     const used = new Set(), rounds = [];
-    let stop = "";
+    let stop = "", missing = null;
     while (rounds.length < cap) {
-      const squad = [], players = new Set();
-      for (const sl of slots) {
-        const c = pool.find(x => !used.has(x.id) && !players.has(x.playerId) && fits(x, sl.pos));
+      const squad = [], players = new Set(), free = slots.slice();
+      const n = (q, skip, add) => squad.filter(x => x !== skip && q.match(x.card)).length + (add && q.match(add) ? 1 : 0);
+      const under = (c, skip) => counts.every(q => q.op === ">=" || n(q, skip, c) <= q.value); // breaks no "at most" rule
+      const put = (sl, c) => { free.splice(free.indexOf(sl), 1); squad.push({ index: sl.index, pos: sl.pos, card: c }); players.add(c.playerId); used.add(c.id); };
+      missing = null;
+      for (const q of need) {
+        while (!missing && n(q) < q.value) {
+          let sl = null;
+          const c = mustPool.find(x => q.match(x) && !used.has(x.id) && !players.has(x.playerId) && under(x) && (sl = free.find(y => fits(x, y.pos))));
+          if (c) put(sl, c); else missing = { q, left: mustPool.filter(x => q.match(x) && !used.has(x.id)).length };
+        }
+        if (missing) break;
+      }
+      if (missing) {
+        squad.forEach(q => used.delete(q.card.id));
+        if (rounds.length) stop = `Not enough cards left for another round: \u201c${missing.q.label || "a requirement"}\u201d needs ${missing.q.value} and you have ${missing.left} left.`;
+        break;
+      }
+      for (const sl of free.slice()) {
+        const c = pool.find(x => !used.has(x.id) && !players.has(x.playerId) && fits(x, sl.pos) && under(x));
         if (!c) break;
-        squad.push({ index: sl.index, pos: sl.pos, card: c }); players.add(c.playerId); used.add(c.id);
+        put(sl, c);
       }
       if (squad.length < slots.length) {
         squad.forEach(q => used.delete(q.card.id));
         stop = rounds.length ? `Not enough cards left for another round (only ${squad.length} of ${slots.length} slots could be filled).` : `Your cards that pass these filters fill only ${squad.length} of ${slots.length} slots.`;
         break;
       }
-      // Raise the squad rating if the SBC asks for one: swap the lowest card for the next one up, and repeat.
+      squad.sort((a, b) => a.index - b.index);
+      // Raise the squad rating if the SBC asks for one: swap the lowest card for the next one up, and repeat,
+      // never giving up a card another rule needs.
+      const keeps = (c, q) => under(c, q) && counts.every(r => r.op === "<=" || n(r, q, c) >= r.value);
       for (let k = 0; needRating && M.squadRating(squad.map(q => q.card)) < needRating && k < 200; k++) {
         const low = squad.slice().sort((a, b) => a.card.rating - b.card.rating);
         let swapped = false;
         for (const q of low) {
           const others = new Set(squad.filter(x => x !== q).map(x => x.card.playerId));
-          const up = byRating.find(x => x.rating > q.card.rating && !used.has(x.id) && !others.has(x.playerId) && fits(x, q.pos));
+          const up = byRating.find(x => x.rating > q.card.rating && !used.has(x.id) && !others.has(x.playerId) && fits(x, q.pos) && keeps(x, q));
           if (!up) continue;
           used.delete(q.card.id); used.add(up.id); q.card = up; swapped = true; break;
         }
@@ -4540,7 +4616,7 @@ window.GallerySolver = (${solverSrc})(window);
       }
       rounds.push(round);
     }
-    return { rounds, stop };
+    return { rounds, stop, missing };
   }
   async function repeatNow() {
     if (state.busy || !current || work) return;
@@ -4551,10 +4627,16 @@ window.GallerySolver = (${solverSrc})(window);
       if (!f.rbIgnorePos && slots.some(s => s.pos == null)) throw new Error("Couldn't read this formation's positions. Tick \u201cIgnore position\u201d.");
       const { reqs, skipped, playerCount } = parseReqs(ch, slots.length);
       if (playerCount && playerCount < slots.length) slots = slots.slice(0, playerCount);
-      const cards = applyFilters(await gatherCards(Object.assign({}, f, { storage: f.storage || f.rbStorageFirst }), say), f);
+      const fAll = Object.assign({}, f, { storage: f.storage || f.rbStorageFirst });
+      const leftOut = [], all = await gatherCards(fAll, say, leftOut), cards = applyFilters(all, f);
+      const special = requiredSpecials(all, cards, reqs, f).cards;
       const left = repeatsLeft(ch);
       const cap = Math.max(0, Math.min(f.rbMaxRounds || 20, left.n));
-      const plan = cap ? repeatPlan(cards, slots, reqs, f, cap) : { rounds: [], stop: "EA doesn't allow any more repeats of this SBC right now." };
+      const plan = cap ? repeatPlan(cards, slots, reqs, f, cap, special) : { rounds: [], stop: "EA doesn't allow any more repeats of this SBC right now." };
+      if (cap && !plan.rounds.length) {
+        const w = whyMissing(all, leftOut, cards.concat(special), reqs, fAll);
+        plan.stop = w || plan.stop || (plan.missing ? `\u201c${plan.missing.q.label || "A requirement"}\u201d can't be met together with the other requirements using these cards.` : "");
+      }
       const good = plan.rounds.filter(r => !r.failed);
       if (!plan.stop && good.length === cap && cap < left.n) plan.stop = `Stopped at ${cap} rounds (your \u201cUp to\u201d limit); you may have cards for more.`;
       state.rep = lastRep = { chId: ch.id, rounds: plan.rounds, stop: plan.stop, left, next: 0, size: slots.length, unmodelled: skipped.length,

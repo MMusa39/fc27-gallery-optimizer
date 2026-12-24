@@ -964,6 +964,44 @@ with sync_playwright() as p:
             xp.evaluate("() => { window.__ch.isRequirementMet = () => true; services.SBC.submitChallenge = () => { window.__submitted = true; throw new Error('must not submit'); }; }")
             xp.evaluate("() => { const f = JSON.parse(localStorage.getItem('gx-sbc-filters-v1')); f.mode = 'cheap'; f.excluded = []; localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f)); }")
             sb.locator("button[data-a=close]").click()
+            # A rule that needs a special card (min. 1 TOTW), with special cards off
+            xp.evaluate("""() => {
+              const it = (id, rating, rf, tradeable = false) => ({ id, definitionId: 500000 + id, databaseId: id, rating, rareflag: rf, preferredPosition: 25, possiblePositions: [25], isTradeable: () => tradeable, getTier: () => 3, isPlayer: () => true });
+              const club = []; for (let k = 0; k < 40; k++) club.push(it(k + 1, 75 + (k % 8), 1));
+              club.push(it(101, 81, 3), it(102, 82, 3), it(103, 90, 3), it(104, 80, 19), it(105, 91, 19));
+              window.__gxApi.pageAll = async (fn, label) => (label === 'club' ? club : []);
+              const q = (count, key, v, text) => ({ scope: 0, count, kvPairs: { _collection: { [key]: [v] } }, buildString: () => text });
+              window.__ch.eligibilityRequirements = [q(10, 17, 3, 'Gold: Min. 10 Players'), q(1, 18, 3, 'Team of the Week: Min. 1 Player'), q(-1, 19, 80, 'Team Rating: Min. 80')];
+              window.__rbSet = { id: 6, repeatabilityMode: 'UNLIMITED', challengesCount: 1, getRepeatsRemaining: () => 0 };
+              const f = JSON.parse(localStorage.getItem('gx-sbc-filters-v1')); Object.assign(f, { mode: 'repeat', specials: false, maxRating: 83, excluded: [], buyIfNeeded: false }); localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(f));
+              window.__setF = o => localStorage.setItem('gx-sbc-filters-v1', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('gx-sbc-filters-v1')), o)));
+            }""")
+            def solved():
+                sb.locator("button[data-a=solve]").click(); [xp.wait_for_timeout(200) for _ in range(300) if xp.evaluate("window.__gxSbcState().busy")]; xp.wait_for_timeout(200)
+            fab.click()
+            solved()
+            tr = xp.evaluate("window.__gxSbcState().rep.rounds.map(r => ({ failed: r.failed || null, rating: r.rating, sp: r.squad.filter(q => q.card.rareflag > 1).map(q => q.card.id) }))")
+            assert [(r["failed"], r["sp"]) for r in tr] == [(None, ["101"]), (None, ["102"])] and all(r["rating"] >= 80 for r in tr), tr   # one TOTW a round, no other special, none above 83
+            assert "needs 1 and you have 0 left" in xp.evaluate("window.__gxSbcState().rep.stop")
+            xp.evaluate("window.__setF({ maxRating: 80 })"); solved()
+            stop_msg = xp.evaluate("window.__gxSbcState().rep.stop")
+            assert "Team of the Week" in stop_msg and "3 rated above your maximum of 80" in stop_msg, stop_msg
+            xp.evaluate("window.__setF({ mode: 'cheap' })"); solved()
+            assert "3 rated above your maximum of 80" in xp.evaluate("window.__gxSbcState().result.reason"), xp.evaluate("window.__gxSbcState().result")
+            xp.evaluate("window.__setF({ maxRating: 83 })"); solved()
+            ch = xp.evaluate("(() => { const r = window.__gxSbcState().result; return r.ok ? r.squad.filter(q => q.card.rareflag > 1).map(q => q.card.rareflag) : r.reason; })()")
+            assert ch == [3], ch
+            # Allow TOTWs and no other special: more than the one required may be used, the FUT Champions card never
+            sb.locator("select[data-spadd]").select_option("3")
+            assert xp.evaluate("JSON.parse(localStorage.getItem('gx-sbc-filters-v1')).spTypes") == [3]
+            xp.evaluate("""() => { window.__ch.eligibilityRequirements = [{ scope: 0, count: -1, kvPairs: { _collection: { 19: [82] } }, buildString: () => 'Team Rating: Min. 82' }]; window.__setF({ mode: 'repeat', rbSort: 'desc', maxRating: 99 }); }"""); solved()
+            sp = xp.evaluate("window.__gxSbcState().rep.rounds[0].squad.map(q => q.card.rareflag).filter(x => x > 1)")
+            assert sp == [3, 3], sp   # the 90 and the 82; not the 91 FUT Champions card
+            sb.locator("button[data-spdel='3']").click()
+            assert xp.evaluate("JSON.parse(localStorage.getItem('gx-sbc-filters-v1')).spTypes") == []
+            xp.evaluate("window.__setF({ mode: 'cheap', rbSort: 'asc', specials: true, buyIfNeeded: true })")
+            sb.locator("button[data-a=close]").click()
+            print("ok  SBC rule for a special card (min. 1 TOTW): Repeat puts one in each round and stops when they run out; with special cards off, both modes still use just the one required; when a filter hides them it says which; one type (TOTW) can be allowed without the others")
             print(f"ok  SBC repeat (squad builder): gold up to 83, low to high, storage first: {n_good} rounds, each at squad rating 77+, no card or player twice; never-use cards (ticked in the club browser, or from a solution) are left out of every round, and each FC account has its own list; excluding a card plans again without it; EA's repeat limit caps the rounds; placing round 1 fills the squad without submitting; Submit rounds asks first, then places, checks and submits each round (the planned cards, to the right set) and refuses a round EA's check fails")
             # Auto-bid on a simulated market: bids exactly the amount, only on fitting cards, stops when targets are full.
             assert not xp.evaluate("window.__bought")  # nothing above ever bid

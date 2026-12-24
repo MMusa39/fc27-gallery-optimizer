@@ -104,6 +104,10 @@ Open an SBC in the Web App and click the blue **SBC SOLVER** button. It adapts t
 
 The exact optimiser is [GLPK](https://www.gnu.org/software/glpk/) (WebAssembly build from [glpk.js](https://github.com/jvail/glpk.js), in `vendor/glpk/`). Its JavaScript is part of `dist/gx.js` and its `glpk.wasm` downloads from this repository the first time you solve, so it updates like everything else and works from the phone bookmark too.
 
+### Special cards
+
+With **Allow all special cards** off, the solver uses only the special cards an SBC requires (exactly one TOTW for "min. 1 TOTW"), plus any types you add under **Only allow** (e.g. Team of the Week and nothing else). When a requirement can't be met, it says which of your matching cards were left out and why (maximum rating, active squad, never-use list, ...).
+
 ### Never use in SBCs
 
 **Never used: N → choose…** (in the SBC panel's filters) opens a list of every card in your club and SBC storage, with a name search, a minimum rating and "Only ticked". Tick the cards the solver must never use; Cheapest squad, Repeat and Work Area all leave them out. It goes by card (that version of the player), so other versions can still be used, and buy suggestions aren't affected. Every card in a solution also has a **never use** button. The list applies to every SBC and is kept per FC account (in this browser).
