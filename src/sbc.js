@@ -565,7 +565,38 @@
     box.innerHTML = `<div class="mut small" style="margin-top:8px">${ticked} ticked \u00b7 ${list.length} shown of ${state.pcards.length} cards${list.length > shown.length ? ` (first ${shown.length}; narrow the search for more)` : ""}${state.perr ? ` \u00b7 couldn't read everything: ${esc(state.perr)}` : ""}</div>
       <table><tr><th></th><th>Card</th><th>OVR</th></tr>${shown.map(sumRow).join("")}</table>`;
   }
-  function draw() {
+  // ---------- FUTNEXT price beside each card ----------
+  // For every card shown, untradeables too. Shown for information only: the solver's costs don't use it.
+  // Prices load after the squads are on screen and are written into their cells, without a redraw.
+  let fnMap = new Map(), fnOff = false;
+  const fnReset = () => { fnMap = new Map(); fnOff = false; }; // on each solve; FUTNEXT's answers are cached for an hour anyway
+  const fnCell = c => `<td data-fn="${esc(c.definitionId)}">${fnText(c.definitionId)}</td>`;
+  const fnText = d => { const v = fnMap.get(String(d)); return v > 0 ? fmt(v) : v === undefined && !fnOff ? '<span class="mut">\u2026</span>' : '<span class="mut">\u2013</span>'; };
+  const fnTotal = cards => `<span data-fnsum="${esc(cards.map(c => c.definitionId).join(","))}">${fnSumText(cards.map(c => c.definitionId))}</span>`;
+  function fnSumText(defs) {
+    const vs = defs.map(d => fnMap.get(String(d)));
+    if (!fnOff && vs.some(v => v === undefined)) return "\u2026";
+    const known = vs.filter(v => v > 0);
+    return known.length ? fmt(known.reduce((t, v) => t + v, 0)) + (known.length < vs.length ? ` (${vs.length - known.length} without a price)` : "") : "\u2013";
+  }
+  const FN_NOTE = "No FUTNEXT prices: the FUTNEXT enhancer isn't answering in this browser.";
+  function fnPaint() {
+    root.querySelectorAll("[data-fn]").forEach(el => { el.innerHTML = fnText(el.dataset.fn); });
+    root.querySelectorAll("[data-fnsum]").forEach(el => { el.textContent = fnSumText(el.dataset.fnsum.split(",")); });
+    root.querySelectorAll("[data-fnnote]").forEach(el => { el.textContent = fnOff ? FN_NOTE : ""; });
+  }
+  async function fnLoad() {
+    const map = fnMap, ids = [...new Set([...root.querySelectorAll("[data-fn]")].map(el => el.dataset.fn))].filter(d => d && !map.has(d));
+    if (fnOff || !ids.length) return;
+    ids.forEach(d => map.set(d, undefined)); // asked for
+    let prices = null;
+    try { const api = A(); if (api.futnextHere && await api.futnextHere()) prices = (await api.getPrices(ids)).prices || {}; } catch (_) {}
+    if (map !== fnMap) return; // solved again meanwhile
+    if (prices) ids.forEach(d => map.set(d, prices[d] || 0)); else fnOff = true;
+    fnPaint();
+  }
+  function draw() { drawPanel(); fnLoad(); }
+  function drawPanel() {
     const wrap = root.querySelector(".wrap");
     if (state.view === "protect") { wrap.innerHTML = protectHtml(); drawPList(); return; }
     const ch = current;
@@ -594,7 +625,7 @@
         ${C.list.length ? `<table><tr><th>Ratings</th><th>Points</th><th>Cards</th><th>You own</th><th>Fodder value</th><th>To buy</th><th></th></tr>${rows}</table>` : `<div class="note">No mix of ratings in your range reaches the target.</div>`}`;
     } else if (r && r.ok && r.kind === "work") {
       const owned = r.cards.filter(c => !c.buy).length, batches = Math.ceil(owned / r.limit);
-      const rows = r.cards.map((c, i) => `<tr><td>${c.buy ? "" : Math.floor(r.cards.slice(0, i).filter(x => !x.buy).length / r.limit) + 1}</td><td>${esc(c.name)}${c.storage ? ' <span class="tag">storage</span>' : ""}</td><td>${c.rating}</td><td>${fmt(c.score)}</td><td>${priceCell(c)}</td><td><button class="x" data-x="${esc(c.id)}" title="Don't use this card">exclude</button>${c.buy ? "" : ` <button class="x" data-protect="${c.definitionId}" title="Never use this card in any SBC">never use</button>`}</td></tr>`).join("");
+      const rows = r.cards.map((c, i) => `<tr><td>${c.buy ? "" : Math.floor(r.cards.slice(0, i).filter(x => !x.buy).length / r.limit) + 1}</td><td>${esc(c.name)}${c.storage ? ' <span class="tag">storage</span>' : ""}</td><td>${c.rating}</td><td>${fmt(c.score)}</td><td>${priceCell(c)}</td>${fnCell(c)}<td><button class="x" data-x="${esc(c.id)}" title="Don't use this card">exclude</button>${c.buy ? "" : ` <button class="x" data-protect="${c.definitionId}" title="Never use this card in any SBC">never use</button>`}</td></tr>`).join("");
       res = `<h3>Solution</h3>
         <div class="stats"><div class="stat"><span class="mut small">Cost (sell value used${r.buyCoins ? " + buys" : ""})</span><b>${fmt(r.coins)}</b></div>${r.buyCoins ? `<div class="stat"><span class="mut small">Suggested buys: ${r.buys} card${r.buys === 1 ? "" : "s"}</span><b>${fmt(r.buyCoins)}</b></div>` : ""}<div class="stat"><span class="mut small">Points</span><b>${fmt(r.points)} / ${fmt(r.need)}</b></div><div class="stat"><span class="mut small">Cards</span><b>${r.cards.length}${batches > 1 ? ` (${batches} submissions)` : ""}</b></div><div class="stat"><span class="mut small">${r.combo ? "Your mix" : "Result"}</span><b>${r.combo ? esc(r.combo) : "Proven cheapest"}</b></div></div>
         ${r.combo && state.combos ? `<div class="row" style="margin-top:8px"><button class="btn" data-a="backcombos">\u2190 Other combinations</button></div>` : ""}
@@ -603,21 +634,23 @@
         ${r.checked ? `<div class="note good">${r.checked} tradeable card${r.checked === 1 ? "" : "s"} checked on the market: each price is one at which at least 3 are listed.</div>` : ""}
         ${r.liveNote ? `<div class="note">${esc(r.liveNote)}</div>` : ""}
         ${r.estimated ? `<div class="note">${r.estimated} card prices are rough estimates (no FUTNEXT price).</div>` : ""}
-        <table><tr><th>Sub.</th><th>Player</th><th>OVR</th><th>Points</th><th>Value</th><th></th></tr>${rows}</table>
+        <div class="mut small">FUTNEXT total: ${fnTotal(r.cards)} <span data-fnnote>${fnOff ? FN_NOTE : ""}</span></div>
+        <table><tr><th>Sub.</th><th>Player</th><th>OVR</th><th>Points</th><th>Value</th><th>FUTNEXT</th><th></th></tr>${rows}</table>
         <div class="row" style="margin-top:12px"><span class="mut small">Selecting only ticks cards in the Work Area${r.buys ? "; buy the suggested cards yourself" : ""}. It never buys or submits; you press Submit.</span><span class="sp"></span><button class="btn pri" data-a="fill" ${state.busy || !owned ? "disabled" : ""}>Select${batches > 1 ? ` first ${r.limit}` : ""} in Work Area</button></div>`;
     } else if (r && r.ok) {
-      const rows = r.plan.map(p => `<tr><td>${esc(posName(p.pos))}</td><td>${esc(p.card.name)}</td><td>${p.card.rating}</td><td>${p.chem}</td><td>${priceCell(p.card)}</td><td><button class="x" data-x="${esc(p.card.id)}" title="Don't use this card">exclude</button>${p.card.buy ? "" : ` <button class="x" data-protect="${p.card.definitionId}" title="Never use this card in any SBC">never use</button>`}</td></tr>`).join("");
+      const rows = r.plan.map(p => `<tr><td>${esc(posName(p.pos))}</td><td>${esc(p.card.name)}</td><td>${p.card.rating}</td><td>${p.chem}</td><td>${priceCell(p.card)}</td>${fnCell(p.card)}<td><button class="x" data-x="${esc(p.card.id)}" title="Don't use this card">exclude</button>${p.card.buy ? "" : ` <button class="x" data-protect="${p.card.definitionId}" title="Never use this card in any SBC">never use</button>`}</td></tr>`).join("");
       res = `<h3>Solution</h3>
         <div class="stats"><div class="stat"><span class="mut small">Cost (sell value used${r.buyCoins ? " + buys" : ""})</span><b>${fmt(r.coins)}</b></div>${r.buyCoins ? `<div class="stat"><span class="mut small">Suggested buys: ${r.buys} card${r.buys === 1 ? "" : "s"}</span><b>${fmt(r.buyCoins)}</b></div>` : ""}<div class="stat"><span class="mut small">Squad rating</span><b>${r.check.rating}</b></div><div class="stat"><span class="mut small">Chemistry</span><b>${r.check.teamChem}</b></div><div class="stat"><span class="mut small">Result</span><b>${r.proven ? "Proven cheapest" : "Best found"}</b></div></div>
         ${!r.proven && r.floor != null ? `<div class="note">No squad can cost less than ${fmt(r.floor)} (cheapest with chemistry left out). This one costs ${fmt(r.coins)}.</div>` : ""}
         ${r.checked ? `<div class="note good">${r.checked} tradeable card${r.checked === 1 ? "" : "s"} checked on the market: each price is one at which at least 3 are listed.${r.proven ? " \u201cProven cheapest\u201d uses those prices, and FUTNEXT prices for cards it didn't pick." : ""}</div>` : ""}
         ${r.liveNote ? `<div class="note">${esc(r.liveNote)}</div>` : ""}
         ${r.estimated ? `<div class="note">${r.estimated} card prices are rough estimates (no FUTNEXT price).</div>` : ""}
-        <table><tr><th>Slot</th><th>Player</th><th>OVR</th><th>Chem</th><th>Value</th><th></th></tr>${rows}</table>
+        <div class="mut small">FUTNEXT total: ${fnTotal(r.plan.map(p => p.card))} <span data-fnnote>${fnOff ? FN_NOTE : ""}</span></div>
+        <table><tr><th>Slot</th><th>Player</th><th>OVR</th><th>Chem</th><th>Value</th><th>FUTNEXT</th><th></th></tr>${rows}</table>
         <div class="row" style="margin-top:12px"><span class="mut small">Placing replaces the players in this squad${r.buys ? ". Cards to buy go in as placeholders: buy them yourself" : ""}. It never buys or submits; you press Submit.</span><span class="sp"></span><button class="btn pri" data-a="fill" ${state.busy ? "disabled" : ""}>Place in squad</button></div>`;
     } else if (r && !r.ok) res = `<div class="note">${esc(r.reason || "No squad found.")}</div>`;
     const repeat = !wi && f.mode === "repeat";
-    if (repeat) res = state.rep ? repeatHtml(state.rep, f) : "";
+    if (repeat) res = state.rep ? repeatHtml(state.rep, f) : r && !r.ok ? res : ""; // an error still shows
     wrap.innerHTML = `<div class="card">
       <div class="row"><div><h2>${esc(ch.name || "SBC")}</h2><div class="mut small">${wi ? `Cheapest cards to reach ${fmt(wi.target)} points${wi.done ? ` (${fmt(wi.done)} already submitted)` : ""}` : repeat ? "Fills the squad like EA's squad builder, round after round, to show how many times you can do this SBC" : "Cheapest squad"} from your club${f.storage ? " and SBC storage" : ""}. Untradeable cards count as free; tradeable cards cost what you could sell them for.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       ${slotErr ? `<div class="note">${esc(slotErr)}</div>` : ""}
@@ -905,7 +938,7 @@
   async function solveNow() {
     if (state.busy || !current) return;
     const ch = current, f = loadF();
-    state.busy = true; state.result = null; state.check = null; draw();
+    state.busy = true; state.result = null; state.check = null; fnReset(); draw();
     try {
       if (work) { await solveWork(f); state.busy = false; draw(); return; }
       const allSlots = readSlots(ch);
@@ -1079,7 +1112,7 @@
   async function repeatNow() {
     if (state.busy || !current || work) return;
     const ch = current, f = loadF();
-    state.busy = true; state.result = null; state.check = null; draw();
+    state.busy = true; state.result = null; state.check = null; fnReset(); draw();
     try {
       let slots = readSlots(ch).filter(s => !s.brick);
       if (!f.rbIgnorePos && slots.some(s => s.pos == null)) throw new Error("Couldn't read this formation's positions. Tick \u201cIgnore position\u201d.");
@@ -1106,17 +1139,18 @@
   function repeatHtml(R, f) {
     const good = R.rounds.filter(r => !r.failed).length;
     const rounds = R.rounds.map((rd, k) => {
-      const rows = rd.squad.map(q => `<tr><td>${f.rbIgnorePos ? "" : esc(posName(q.pos))}</td><td>${esc(q.card.name)}${q.card.storage ? ' <span class="tag">storage</span>' : ""}${q.card.tradeable ? "" : ' <span class="tag free">untradeable</span>'}</td><td>${q.card.rating}</td><td><button class="x" data-x="${esc(q.card.id)}" title="Don't use this card">exclude</button>${q.card.buy ? "" : ` <button class="x" data-protect="${q.card.definitionId}" title="Never use this card in any SBC">never use</button>`}</td></tr>`).join("");
+      const rows = rd.squad.map(q => `<tr><td>${f.rbIgnorePos ? "" : esc(posName(q.pos))}</td><td>${esc(q.card.name)}${q.card.storage ? ' <span class="tag">storage</span>' : ""}${q.card.tradeable ? "" : ' <span class="tag free">untradeable</span>'}</td><td>${q.card.rating}</td>${fnCell(q.card)}<td><button class="x" data-x="${esc(q.card.id)}" title="Don't use this card">exclude</button>${q.card.buy ? "" : ` <button class="x" data-protect="${q.card.definitionId}" title="Never use this card in any SBC">never use</button>`}</td></tr>`).join("");
       return `<h3>Round ${k + 1}${rd.failed ? " \u2014 doesn't meet the requirements" : k < R.next ? " \u2014 placed" : ""}</h3>
         ${rd.failed ? `<div class="note">Fails: ${esc(rd.failed.join("; "))}</div>` : ""}
-        <div class="mut small">Squad rating ${rd.rating}${f.rbIgnorePos ? "" : ` \u00b7 chemistry ${rd.chem}`}</div>
-        <table><tr><th>Slot</th><th>Player</th><th>OVR</th><th></th></tr>${rows}</table>`;
+        <div class="mut small">Squad rating ${rd.rating}${f.rbIgnorePos ? "" : ` \u00b7 chemistry ${rd.chem}`} \u00b7 FUTNEXT total ${fnTotal(rd.squad.map(q => q.card))}</div>
+        <table><tr><th>Slot</th><th>Player</th><th>OVR</th><th>FUTNEXT</th><th></th></tr>${rows}</table>`;
     }).join("");
     return `<h3>Repeat plan</h3>
       <div class="stats"><div class="stat"><span class="mut small">Times you can complete it</span><b>${good}</b></div><div class="stat"><span class="mut small">EA allows</span><b>${esc(R.left.text)}</b></div><div class="stat"><span class="mut small">Cards used</span><b>${good * R.size}</b></div><div class="stat"><span class="mut small">From SBC storage</span><b>${R.fromStorage}</b></div></div>
       ${R.stop ? `<div class="note">${esc(R.stop)}</div>` : ""}
       ${R.left.multi ? `<div class="note">This set has more than one challenge; the plan covers only this one.</div>` : ""}
       ${R.unmodelled ? `<div class="note">Some requirements aren't modelled (yellow); check them yourself.</div>` : ""}
+      <div class="mut small" data-fnnote>${fnOff ? FN_NOTE : ""}</div>
       ${R.running ? `<div class="note good">Submitting round ${R.next + 1} of ${R.target}\u2026 <button class="btn" data-a="stopsubmit">Stop after this round</button></div>` : ""}
       ${R.confirm && !R.running ? approveHtml(R) : ""}
       <div class="row" style="margin-top:12px"><span class="mut small">Excluding a card plans every round again. "Place" fills this squad with one round for you to submit. "Submit rounds" does them all for you, after you approve the list.</span><span class="sp"></span>${R.next < good && !R.running ? `<button class="btn" data-a="placeround" ${state.busy ? "disabled" : ""}>Place round ${R.next + 1} in squad</button><button class="btn pri" data-a="asksubmit" ${state.busy ? "disabled" : ""}>Submit ${good - R.next} round${good - R.next === 1 ? "" : "s"}\u2026</button>` : ""}</div>

@@ -983,6 +983,24 @@ with sync_playwright() as p:
             tr = xp.evaluate("window.__gxSbcState().rep.rounds.map(r => ({ failed: r.failed || null, rating: r.rating, sp: r.squad.filter(q => q.card.rareflag > 1).map(q => q.card.id) }))")
             assert [(r["failed"], r["sp"]) for r in tr] == [(None, ["101"]), (None, ["102"])] and all(r["rating"] >= 80 for r in tr), tr   # one TOTW a round, no other special, none above 83
             assert "needs 1 and you have 0 left" in xp.evaluate("window.__gxSbcState().rep.stop")
+            # each card's FUTNEXT price in its row, untradeables included; loaded after the plan shows, in both tabs
+            xp.evaluate("""() => { const api = window.__gxApi; window.__fnOld = [api.futnextHere, api.getPrices]; window.__fnAsk = [];
+              api.futnextHere = async () => true;
+              api.getPrices = ids => new Promise(res => { window.__fnAsk.push(ids); window.__fnGive = () => res({ prices: Object.fromEntries(ids.map(i => [i, i === '500101' ? 12500 : i === '500001' ? 0 : 700])), asked: 1, failed: 0 }); }); }""")
+            solved()
+            cell = sb.locator("td[data-fn='500101']").first
+            assert cell.inner_text() == "\u2026" and len(xp.evaluate("window.__fnAsk")) == 1
+            xp.evaluate("window.__fnGive()"); xp.wait_for_timeout(200)
+            assert cell.inner_text() == "12,500", cell.inner_text()
+            n_fn = xp.evaluate("window.__gxSbcState().rep.rounds.reduce((t, r) => t + r.squad.length, 0)")
+            assert sb.locator("td[data-fn]").count() == n_fn and "\u2026" not in sb.locator("[data-fnsum]").first.inner_text()
+            xp.evaluate("""() => { const p = window.__gxApi.getPrices; window.__gxApi.getPrices = async ids => ({ prices: Object.fromEntries(ids.map(i => [i, 700])), asked: 1, failed: 0 }); }""")
+            xp.evaluate("window.__setF({ mode: 'cheap' })"); solved(); xp.wait_for_timeout(300)
+            assert sb.locator("td[data-fn]").count() == 10 and sb.locator("td[data-fn]").first.inner_text() == "700" and sb.locator("[data-fnsum]").inner_text() == "7,000"
+            # without FUTNEXT: dashes and a note, and the solve still works
+            xp.evaluate("() => { window.__gxApi.futnextHere = async () => false; window.__setF({ mode: 'repeat' }); }"); solved(); xp.wait_for_timeout(300)
+            assert sb.locator("td[data-fn]").first.inner_text() == "\u2013" and "isn't answering" in sb.locator(".card").inner_text()
+            xp.evaluate("() => { [window.__gxApi.futnextHere, window.__gxApi.getPrices] = window.__fnOld; }")
             xp.evaluate("window.__setF({ maxRating: 80 })"); solved()
             stop_msg = xp.evaluate("window.__gxSbcState().rep.stop")
             assert "Team of the Week" in stop_msg and "3 rated above your maximum of 80" in stop_msg, stop_msg
@@ -1001,7 +1019,7 @@ with sync_playwright() as p:
             assert xp.evaluate("JSON.parse(localStorage.getItem('gx-sbc-filters-v1')).spTypes") == []
             xp.evaluate("window.__setF({ mode: 'cheap', rbSort: 'asc', specials: true, buyIfNeeded: true })")
             sb.locator("button[data-a=close]").click()
-            print("ok  SBC rule for a special card (min. 1 TOTW): Repeat puts one in each round and stops when they run out; with special cards off, both modes still use just the one required; when a filter hides them it says which; one type (TOTW) can be allowed without the others")
+            print("ok  SBC rule for a special card (min. 1 TOTW): Repeat puts one in each round and stops when they run out; with special cards off, both modes still use just the one required; when a filter hides them it says which; one type (TOTW) can be allowed without the others; every card shows its FUTNEXT price")
             print(f"ok  SBC repeat (squad builder): gold up to 83, low to high, storage first: {n_good} rounds, each at squad rating 77+, no card or player twice; never-use cards (ticked in the club browser, or from a solution) are left out of every round, and each FC account has its own list; excluding a card plans again without it; EA's repeat limit caps the rounds; placing round 1 fills the squad without submitting; Submit rounds asks first, then places, checks and submits each round (the planned cards, to the right set) and refuses a round EA's check fails")
             # Auto-bid on a simulated market: bids exactly the amount, only on fitting cards, stops when targets are full.
             assert not xp.evaluate("window.__bought")  # nothing above ever bid

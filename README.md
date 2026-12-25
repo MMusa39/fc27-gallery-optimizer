@@ -104,6 +104,10 @@ Open an SBC in the Web App and click the blue **SBC SOLVER** button. It adapts t
 
 The exact optimiser is [GLPK](https://www.gnu.org/software/glpk/) (WebAssembly build from [glpk.js](https://github.com/jvail/glpk.js), in `vendor/glpk/`). Its JavaScript is part of `dist/gx.js` and its `glpk.wasm` downloads from this repository the first time you solve, so it updates like everything else and works from the phone bookmark too.
 
+### FUTNEXT prices
+
+Every card in a solution (Cheapest squad, Repeat, Work Area) shows its FUTNEXT price, untradeables included, with a total per squad. It's for information: untradeables still count as free when solving. It needs the FUTNEXT enhancer in the same browser.
+
 ### Special cards
 
 With **Allow all special cards** off, the solver uses only the special cards an SBC requires (exactly one TOTW for "min. 1 TOTW"), plus any types you add under **Only allow** (e.g. Team of the Week and nothing else). When a requirement can't be met, it says which of your matching cards were left out and why (maximum rating, active squad, never-use list, ...).
