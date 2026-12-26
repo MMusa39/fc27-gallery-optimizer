@@ -1415,7 +1415,24 @@ with sync_playwright() as p:
             ts = xp.evaluate("window.__ts"); gaps = [b - a for a, b in zip(ts, ts[1:])]
             assert len(gaps) >= 1 and all(950 <= g <= 1500 for g in gaps), gaps
             xp.evaluate("window.__gxStockGapMs = window.__oldGap")
-            print("ok  stock club, keep buying: a bought player stays in turn (up to N of each), extra copies go to the transfer list, or stay in unassigned when that's full; each entry shows its FUTNEXT price (the cheapest card it covers); seconds between searches default to 3-4 and can be set")
+            # Price steps by rating: each card one EA step from its own price; all at once; and during a run
+            xp.evaluate("""() => { const e = (d, r, price) => ({ defId: d, playerId: d, name: 'c' + d, r, rarity: 0, level: 'any', rating: 0, price, key: 'd' + d });
+              localStorage.setItem('gx-stock-v1', JSON.stringify({ price: 5000, skipOwned: false, spend: 0, list: [e(1, 86, 2900), e(2, 86, 9900), e(3, 86, 10000), e(4, 87, 7500), e(5, 88, 950), e(6, 88, 200)] })); }""")
+            sh.locator("button[data-a=close]").click(); sh.locator(".fab").click()
+            prices = lambda: xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list.map(p => p.price)")
+            bump = lambda k, d: sh.locator(f"button[data-bump='{k}'][data-dir='{d}']").click()
+            bump(86, 1); assert prices() == [3000, 10000, 10250, 7500, 950, 200], prices()
+            assert "3,000\u201310,250" in sh.locator(".card").inner_text() and sh.locator("input[data-price='d1']").input_value() == "3000"
+            bump(86, -1); assert prices() == [2900, 9900, 10000, 7500, 950, 200], prices()
+            bump("all", 1); assert prices() == [3000, 10000, 10250, 7600, 1000, 250], prices()
+            bump(88, -1); bump(88, -1); assert prices()[4:] == [900, 200], prices()                # never under 200
+            xp.evaluate("""() => { window.__max = []; services.Item.searchTransferMarket = c => { window.__max.push([c.defId[0], c.maxBuy]); return { observe(s, cb) { setTimeout(() => cb({ unobserve() {} }, { success: true, status: 200, data: { items: [] } }), 40); } }; }; }""")
+            sh.locator("button[data-a=start]").click(); xp.wait_for_timeout(700)
+            bump(87, 1); n0 = xp.evaluate("window.__max.length"); xp.wait_for_timeout(1200)
+            sh.locator("button[data-a=stop]").click(); xp.wait_for_timeout(300)
+            mx = xp.evaluate("window.__max")
+            assert [4, 7600] in mx[:n0] and [4, 7700] in mx[n0 + 1:] and [4, 7600] not in mx[n0 + 1:], (n0, mx)   # the running search picks it up
+            print("ok  stock club, keep buying: a bought player stays in turn (up to N of each), extra copies go to the transfer list, or stay in unassigned when that's full; each entry shows its FUTNEXT price (the cheapest card it covers); seconds between searches default to 3-4 and can be set; prices step up or down by rating, also during a run")
             print("ok  stock club versions: picks a player's version (one choice per rarity, covering every card of it in one search), a rarity + quality with no player, or any version of a player, each searched the way FUTNEXT does (defId / rarities + level / maskedDefId); too-broad entries refused")
             # Swap from the transfer list
             xp.evaluate("""() => {

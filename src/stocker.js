@@ -545,6 +545,8 @@
     .fab.on{background:#22e3c3;color:#04201b}
     .swfab{background:#1d6ff2;bottom:72px}
     .blfab{background:#0f9d6b}
+    .bump{display:inline-flex;gap:8px;align-items:center;background:#101d31;border:1px solid #1f3049;border-radius:10px;padding:5px 6px}
+    .bump .btn{min-width:38px;font-size:16px;line-height:1;touch-action:manipulation}
     .under{color:#ffb454;font-weight:700}
     .wrap{position:fixed;inset:0;z-index:2147483001;background:rgba(3,8,16,.72);display:flex;align-items:flex-start;justify-content:center;overflow:auto;font:14px/1.4 system-ui,sans-serif;color:#e8f0fb}
     .card{background:#0c1626;border:1px solid #23344f;border-radius:16px;margin:28px 12px;width:min(760px,100%);padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
@@ -576,9 +578,10 @@
     swFab.addEventListener("click", () => { view = "swap"; root.querySelector(".wrap").hidden = false; draw(); if (!sw || sw.phase === "done" || (sw.phase === "found" && !sw.list.length)) findSwaps(); });
     const wrap = root.querySelector(".wrap");
     wrap.addEventListener("click", e => {
-      const t = e.target.closest("[data-a],[data-del],[data-blskip]");
+      const t = e.target.closest("[data-a],[data-del],[data-blskip],[data-bump]");
       if (!t) { if (e.target === wrap) closePanel(); return; }
       const s = load();
+      if (t.dataset.bump) { bumpPrices(t.dataset.bump, Number(t.dataset.dir)); return; }
       if (t.dataset.blskip) { bl.skip.add(t.dataset.blskip); draw(); return; }
       if (t.dataset.del) { s.list = s.list.filter(p => p.key !== t.dataset.del); save(s); draw(); return; }
       const a = t.dataset.a;
@@ -737,6 +740,27 @@
     checking = false;
   }
   function closePanel() { if (root) root.querySelector(".wrap").hidden = true; }
+  // ---------- price steps by rating ----------
+  // Moves each card one EA price step from its own price: 50 under 1,000, 100 under 10,000, 250 under 50,000, ...
+  const stepUp = v => { const b = Math.max(150, toStep(v)); return Math.min(15000000, b + tiers().find(t => b >= t.min).inc); };
+  const stepDown = v => { const b = toStep(v); return Math.max(200, b < v ? b : prevStep(b)); };
+  // which: "all", or a rating (0 = entries without one). During a run the new prices apply from the next search.
+  function bumpPrices(which, dir) {
+    const s = load(), hit = p => which === "all" || String(p.r || 0) === which, now = new Map();
+    for (const p of s.list) if (hit(p)) { p.price = dir > 0 ? stepUp(p.price) : stepDown(p.price); now.set(p.key, p.price); }
+    save(s);
+    if (run && !run.done) for (const p of run.s.list) if (now.has(p.key)) { p.price = now.get(p.key); run.crit.delete(p.key); }
+    draw();
+  }
+  function bumpHtml(list) {
+    const by = new Map();
+    for (const p of list) { const r = p.r || 0; if (!by.has(r)) by.set(r, []); by.get(r).push(p.price); }
+    const one = (k, name, ps) => { const lo = Math.min(...ps), hi = Math.max(...ps);
+      return `<span class="bump"><button class="btn" data-bump="${k}" data-dir="-1" title="One step down" ${hi <= 200 ? "disabled" : ""}>\u2212</button><span><b>${name}</b> <span class="mut small">\u00d7${ps.length} \u00b7 ${lo === hi ? fmt(lo) : fmt(lo) + "\u2013" + fmt(hi)}</span></span><button class="btn" data-bump="${k}" data-dir="1" title="One step up">+</button></span>`; };
+    const groups = [...by].sort((a, b) => b[0] - a[0]).map(([r, ps]) => one(r, r || "No rating", ps));
+    return `<div class="mut small" style="margin-top:12px">Move prices one step, each card from its own price:</div>
+      <div class="row" style="margin-top:6px">${by.size > 1 ? one("all", "All", list.map(p => p.price)) : ""}${groups.join("")}</div>`;
+  }
   function swapHtml(going) {
     return `<div class="card">
         <div class="row" style="justify-content:flex-end"><button class="btn" data-a="close">Close</button></div>
@@ -847,6 +871,7 @@
         <button class="btn" data-a="clear" ${going || !s.list.length ? "disabled" : ""}>Clear list</button>
         <span class="mut small">${esc(flashMsg)}</span>
       </div>
+      ${s.list.length ? bumpHtml(s.list) : ""}
       ${s.list.length ? `<table><tr><th>Card</th><th>Version / filters</th><th>OVR</th><th>FUTNEXT</th><th>Max Buy Now</th><th>This run</th><th></th></tr>${rows}</table><div class="mut small" data-fnnote>${fnOff ? FN_NOTE : ""}</div>` : '<div class="mut small" style="margin-top:10px">Nothing on the list yet. Add a card, a whole rating, or import a FUTNEXT filters file.</div>'}
       <div class="row" style="margin-top:12px">
         <label><input type="checkbox" data-f="keep" ${s.keep ? "checked" : ""} ${dis} style="width:auto"> Keep buying a player after one is bought</label>
