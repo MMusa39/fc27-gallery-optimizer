@@ -28,7 +28,7 @@
   const is = (o, m) => { try { return !!o[m](); } catch (_) { return false; } };
   // EA errors that stop a run (from your FUTNEXT safety settings): signed out, too many requests, captcha,
   // not enough coins, and the server-side refusals.
-  const STOP_ON = { 401: "EA signed you out", 429: "EA says too many requests", 458: "EA wants a captcha", 470: "not enough coins", 494: "EA refused the request (494)", 512: "EA refused the request (512)", 521: "EA refused the request (521)" };
+  const STOP_ON = { 401: "EA signed you out", 429: "EA says too many requests", 458: "EA wants a captcha", 470: "not enough coins", 473: "EA has no room for more cards (unassigned or transfer list is full)", 494: "EA refused the request (494)", 512: "EA refused the request (512)", 521: "EA refused the request (521)" };
   const LOST = 461; // someone else bought it first
 
   // ---------- players by name ----------
@@ -236,11 +236,14 @@
       return "sent to your club";
     }
     if (!untradeable) {
-      if (full(P.TRANSFER)) throw stop(`Bought ${p.name}; you already have a tradeable copy and your transfer list is full, so they're in unassigned. Stopped.`);
+      const left = "you already had a tradeable copy and your transfer list is full, so it stayed in unassigned";
+      if (full(P.TRANSFER)) return left;
       const r = await observe(svc().Item.move([it], P.TRANSFER));
+      if (!(r && r.success) && errOf(r) === 473) return left;
       if (!(r && r.success)) throw stop(`Bought ${p.name}, but couldn't move them (status ${errOf(r)}); they're in unassigned. Stopped.`);
       return "you already had a tradeable copy, so it went to your transfer list";
     }
+    if (full(P.STORAGE)) return "SBC storage is full, so it couldn't be swapped with your untradeable copy; it stayed in unassigned";
     const res = await replaceUntradeable(it, untradeable);
     if (!res.ok) throw stop(`Bought ${p.name}, but ${res.msg}; the new card is in unassigned. Stopped.`);
     run.club.set(it.definitionId, [it, ...copies.filter(c => c !== untradeable)]);
@@ -467,8 +470,8 @@
         todo.push(p);
       }
       log(`Stocking ${todo.length} player${todo.length === 1 ? "" : "s"}${list.length > todo.length ? ` (${list.length - todo.length} skipped: you already own a tradeable copy)` : ""}. ${s.keep ? `Keeps buying each one${s.keepMax > 0 ? `, up to ${s.keepMax} of each` : " until you stop it"}, for up to` : "Runs until all are bought, for up to"} ${Math.round((run.until - Date.now()) / 60e3)} min.`);
-      // Keep mode: extra copies go to the transfer list, so its fill level has to be current and have room.
-      const got = new Map(), P = PILE();
+      // Keep mode: extra copies go to the transfer list, so its fill level has to be current.
+      const got = new Map();
       if (s.keep) { try { await observe(svc().Item.requestTransferItems()); } catch (_) {} }
       let pass = 0;
       while (todo.length && !run.stopped) {
@@ -478,8 +481,6 @@
         for (const p of todo.slice()) {
           if (run.stopped) break;
           if (s.spend > 0 && run.spent >= s.spend) throw stop(`Reached your spend limit of ${fmt(s.spend)}.`);
-          if (s.keep && full(P.TRANSFER) && (got.get(p.key) || !ownedDef(p) || (run.club.get(ownedDef(p)) || []).some(c => is(c, "isTradeable"))))
-            throw stop("Stopped before buying more: your transfer list is full, and extra copies go there. Clear some space, then start again.");
           const res = await searchFor(p, s.spend > 0 ? s.spend - run.spent : null);
           if (run.stopped) break;
           if (!res || !res.found) continue;
@@ -854,7 +855,7 @@
         <label>Seconds between searches <input type="number" data-f="gapMin" value="${gapOf(s)[0]}" min="1" max="120" step="0.5" style="width:56px" ${dis}> to <input type="number" data-f="gapMax" value="${gapOf(s)[1]}" min="1" max="120" step="0.5" style="width:56px" ${dis}></label>
         <label>Spend limit <input type="number" data-f="spend" value="${s.spend}" step="1000" min="0" ${going ? "disabled" : ""}> (0 = none)</label>
       </div>
-      ${s.keep ? `<div class="note">Keep buying is on: extra copies go to your transfer list, and it stops when that's full.${s.spend > 0 ? "" : " No spend limit is set, so it can use all your coins."}</div>` : ""}
+      ${s.keep ? `<div class="note">Keep buying is on: extra copies go to your transfer list, or stay in unassigned when that's full.${s.spend > 0 ? "" : " No spend limit is set, so it can use all your coins."}</div>` : ""}
       <div class="note">This buys cards with your coins. <span data-gapnote>${gapText(s)}</span> between searches with a 15 s pause every minute, one buy per search, bought with no delay; it stops at the first 401, 429, 458 (captcha), 470 (coins), 494, 512 or 521 from EA, or after a run of 60\u2013120 min. EA doesn't allow automated trading and watches for it.</div>
       ${run ? `<div class="row" style="margin-top:10px"><span>Bought <b>${run.bought}</b></span><span>Spent <b>${fmt(run.spent)}</b></span><span>Searches <b>${run.searches}</b></span>${run.react.length ? `<span>Reaction <b>${(run.react.reduce((a, b) => a + b, 0) / run.react.length).toFixed(1)} ms</b></span>` : ""}${going && run.last ? `<span class="mut">Last searched: ${esc(run.last)}${run.lastFound ? ` (${run.lastFound} found)` : ""}</span>` : ""}</div>` : ""}
       <div class="row" style="margin-top:12px"><span class="sp"></span>${going ? `<button class="btn stop" data-a="stop">Stop</button>` : `<button class="btn pri" data-a="start" ${s.list.length ? "" : "disabled"}>Start</button>`}</div>

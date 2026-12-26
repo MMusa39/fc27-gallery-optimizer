@@ -1350,7 +1350,7 @@ with sync_playwright() as p:
                                       {"defId": 0, "masked": 0, "rarities": [3], "level": "gold", "maxBuy": 9000},
                                       {"defId": 0, "masked": 70017, "rarities": [], "level": "any", "maxBuy": 5000}], vk["crit"]
             assert vk["buys"] == [[81, 11000], [82, 8000], [83, 4000]], vk["buys"]
-            # Keep buying after a card is bought (up to 2 of each), stop before buying when the transfer list is full; FUTNEXT prices per entry
+            # Keep buying after a card is bought (up to 2 of each), leave them in unassigned when the transfer list is full; FUTNEXT prices per entry
             xp.evaluate("""() => {
               const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
               let id = 200;
@@ -1390,9 +1390,16 @@ with sync_playwright() as p:
             assert kp["moves"] == [7, 7, 5, 5], kp["moves"]                                                          # first to the club, extra to the transfer list
             assert "bought 2 of 2, last 3,000" in sh.locator(".card").inner_text()
             assert len(xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list")) == 2                      # and still on the list
-            xp.evaluate("() => { window.__kp.buys = []; window.__kp.full = true; const s = JSON.parse(localStorage.getItem('gx-stock-v1')); s.keepMax = 0; localStorage.setItem('gx-stock-v1', JSON.stringify(s)); }")
+            xp.evaluate("() => { window.__kp.buys = []; window.__kp.moves = []; window.__kp.full = true; const s = JSON.parse(localStorage.getItem('gx-stock-v1')); s.keepMax = 2; localStorage.setItem('gx-stock-v1', JSON.stringify(s)); }")
             stock_run()
-            assert xp.evaluate("window.__kp.buys") == [801, 70017] and "transfer list is full" in xp.evaluate("window.__gxStock.state().log[0]"), xp.evaluate("[window.__kp.buys, window.__gxStock.state().log]")
+            kp, klog = xp.evaluate("window.__kp"), xp.evaluate("window.__gxStock.state().log")
+            assert kp["buys"] == [801, 70017, 801, 70017] and kp["moves"] == [7, 7], (kp, klog)                       # full: still buys, the extras aren't moved
+            assert sum("stayed in unassigned" in l for l in klog) == 2 and "Done: bought 4" in klog[0], klog
+            # EA itself out of room (473) stops the run at once
+            xp.evaluate("() => { window.__oldBid = services.Item.bid; window.__n473 = 0; services.Item.bid = () => { window.__n473++; return { observe(s, cb) { setTimeout(() => cb({ unobserve() {} }, { success: false, status: 473, error: { code: 473 } }), 5); } }; }; }")
+            stock_run()
+            assert xp.evaluate("window.__n473") == 1 and "no room for more cards" in xp.evaluate("window.__gxStock.state().log[0]")
+            xp.evaluate("() => { services.Item.bid = window.__oldBid; }")
             xp.evaluate("() => { repositories.Item.isPileFull = () => false; const s = JSON.parse(localStorage.getItem('gx-stock-v1')); s.keep = false; localStorage.setItem('gx-stock-v1', JSON.stringify(s)); }")
             # Seconds between searches: 3-4 by default, editable, kept valid, and actually used
             sh.locator("button[data-a=close]").click(); sh.locator(".fab").click()
@@ -1408,7 +1415,7 @@ with sync_playwright() as p:
             ts = xp.evaluate("window.__ts"); gaps = [b - a for a, b in zip(ts, ts[1:])]
             assert len(gaps) >= 1 and all(950 <= g <= 1500 for g in gaps), gaps
             xp.evaluate("window.__gxStockGapMs = window.__oldGap")
-            print("ok  stock club, keep buying: a bought player stays in turn (up to N of each), extra copies go to the transfer list, and it stops before buying when that's full; each entry shows its FUTNEXT price (the cheapest card it covers); seconds between searches default to 3-4 and can be set")
+            print("ok  stock club, keep buying: a bought player stays in turn (up to N of each), extra copies go to the transfer list, or stay in unassigned when that's full; each entry shows its FUTNEXT price (the cheapest card it covers); seconds between searches default to 3-4 and can be set")
             print("ok  stock club versions: picks a player's version (one choice per rarity, covering every card of it in one search), a rarity + quality with no player, or any version of a player, each searched the way FUTNEXT does (defId / rarities + level / maskedDefId); too-broad entries refused")
             # Swap from the transfer list
             xp.evaluate("""() => {
