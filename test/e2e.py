@@ -1156,9 +1156,39 @@ with sync_playwright() as p:
             klog = bid_run()
             left = xp.evaluate("window.__watch.map(i => i._auction.state)")
             assert left and set(left) == {"won"} and any("doesn't show them in Unassigned" in l for l in klog), (left, klog)
+            # The loop seen live: EA answers "success" but moves nothing (its itemIds list is empty) and doesn't show the cards in
+            # Unassigned. It must not claim they were sent, must not repeat the request forever, and must stop with a reason.
+            xp.evaluate("""() => { const obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              const mk = id => ({ id, rating: 87, isDuplicate: () => false, _auction: { tradeId: 'x' + id, currentBid: 3000, isWon: () => true, isOutbid: () => false, isActiveTrade: () => false, isHighestBid: () => false, isExpired: () => false, isClosedTrade: () => true } });
+              window.__watch = [1, 2, 3, 4].map(mk); window.__untargeted = []; window.__mv = [];
+              window.__oldMove = services.Item.move;
+              services.Item.move = (items, pile) => { window.__mv.push([items.map(i => i.id), pile]); return obs({ success: true, status: 200, data: { itemIds: [] } }); };
+              repositories.Item = { getPileSize: () => 4, isPileFull: () => false, setDirty() {} };
+              const s = JSON.parse(localStorage.getItem('gx-bid-v1')); s.maxSearches = 0; s.sendTo = 'club'; localStorage.setItem('gx-bid-v1', JSON.stringify(s)); }""")
+            llog = bid_run()
+            mv = xp.evaluate("window.__mv")
+            assert "can't be cleared" in llog[0] and not any("sent to" in l for l in llog), llog
+            assert len(mv) == 4 and xp.evaluate("window.__untargeted.length") == 0, mv             # two rounds of club + transfer list, then never again
+            # Moved for real, but still holding a target: freed once seen in the club; the one EA didn't move goes to the transfer list
+            xp.evaluate("""() => { const obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              const mk = window.__watch.slice(0, 3); mk.forEach((w, i) => { w.id = 20 + i; }); window.__watch = mk; window.__mv = []; window.__oldPage = window.__gxApi.pageAll;
+              window.__gxApi.pageAll = async () => [{ id: 20 }, { id: 21 }];
+              services.Item.move = (items, pile) => { window.__mv.push([items.map(i => i.id), pile]); if (pile === 5) window.__watch = window.__watch.filter(i => !items.includes(i)); return obs({ success: true, status: 200, data: { itemIds: items.filter(i => pile === 5 || i.id !== 22).map(i => i.id) } }); };
+              repositories.Item = { getPileSize: p => (p === 8 ? 3 : 4), isPileFull: () => false, setDirty() {} };
+              const s = JSON.parse(localStorage.getItem('gx-bid-v1')); s.maxSearches = 2; localStorage.setItem('gx-bid-v1', JSON.stringify(s)); }""")
+            llog = bid_run()
+            assert xp.evaluate("window.__mv.slice(0, 2)") == [[[20, 21, 22], 7], [[22], 5]] and {20, 21} <= set(xp.evaluate("window.__untargeted")), (xp.evaluate("[window.__mv, window.__untargeted]"), llog)
+            assert any("Won 2 cards: sent to your club" in l for l in llog) and any("Won 1 card: sent to your transfer list" in l for l in llog), llog
+            # EA refusing every bid for lack of room (473): waits, then stops with the reason
+            xp.evaluate("""() => { const obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              window.__watch = []; window.__n = 0; window.__gxApi.pageAll = window.__oldPage; services.Item.bid = () => { window.__n++; return obs({ success: false, status: 473, error: { code: 473 } }); };
+              const s = JSON.parse(localStorage.getItem('gx-bid-v1')); s.maxSearches = 0; localStorage.setItem('gx-bid-v1', JSON.stringify(s)); }""")
+            llog = bid_run()
+            assert xp.evaluate("window.__n") == 3 and "no room for more cards" in llog[0], (xp.evaluate("window.__n"), llog)
+            xp.evaluate("() => { services.Item.move = window.__oldMove; }")
             xp.evaluate("() => { services.Item.searchTransferMarket = window.__oldSearch; services.Item.bid = window.__oldBid2; repositories.Item = { getPileSize: () => 4, isPileFull: () => false }; window.__watch = []; }")
             bh.locator("button[data-a=close]").click()
-            print(f"ok  auto-bid, keep going: {kb} bids with 4 targets and a full transfer list; won cards left in Unassigned (only once EA shows them there) and their targets freed; ends tidied at the search limit")
+            print(f"ok  auto-bid, keep going: {kb} bids with 4 targets and a full transfer list; won cards left in Unassigned (only once EA shows them there) and their targets freed; ends tidied at the search limit; believes only the cards EA lists as moved, never repeats a move that does nothing, and stops with a reason when nothing can be cleared or EA has no room")
             # Cycle mode, halfway bids: starts 200, max 400, so it bids 300; refused (someone bid 250 meanwhile), halfway
             # from 250 rounds to 300 again, so it goes a step above, 350; outbid at 350, halfway is 375 -> 400 (the least
             # EA accepts); outbid at 400 (past the max), it removes the card; targets having filled, it then stops.

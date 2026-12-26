@@ -218,7 +218,10 @@
       if (r && r.success) log(`Cleared ${drop.length} expired card${drop.length === 1 ? "" : "s"} from your targets.`);
       else { keep.push(...drop); log(`Couldn't clear expired cards (status ${errOf(r)}).`); }
     }
+    const running = keep.filter(it => auction(it) && !drop.includes(it));
     if (won.length) keep.push(...await sendWon(won, s.sendTo));
+    // Any that finished while the others were being sent on need another round before the run may end.
+    if (running.some(it => { const a = auction(it); return is(a, "isWon") || is(a, "isExpired") || is(a, "isClosedTrade"); })) run.lastTidy = 0;
     count(keep);
     return keep;
   }
@@ -253,8 +256,12 @@
   const cardName = it => { try { return `${A().playerName ? A().playerName({ id: String(it.definitionId), defId: it.definitionId, assetId: it.databaseId }) || "a card" : "a card"} (${it.rating})`; } catch (_) { return "a card"; } };
   // Won cards: to your club (duplicates to the transfer list), the transfer list, or unassigned; if a pile is
   // full, the next one. Returns any that couldn't be moved (they stay in your targets).
-  async function sendWon(won, to) {
+  async function sendWon(all, to) {
     const P = PILE();
+    // A card that hasn't left the targets after two rounds isn't tried again in this run.
+    const won = all.filter(it => (run.tries.get(String(it.id)) || 0) < 2), stuck = all.filter(it => !won.includes(it));
+    if (!won.length) return stuck;
+    won.forEach(it => run.tries.set(String(it.id), (run.tries.get(String(it.id)) || 0) + 1));
     // EA only takes moves to the club, the transfer list and SBC storage; anything else it treats as "club".
     // Unassigned isn't a move: a won card is already there, and also holds a target (see leaveInUnassigned).
     const order = { club: [P.CLUB, P.TRANSFER], transfer: [P.TRANSFER], unassigned: [] }[to] || [P.CLUB, P.TRANSFER];
@@ -267,11 +274,44 @@
       if (!go.length) continue;
       await sleep(gap(900, 1900));
       const r = await observe(svc().Item.move(go, pile));
-      if (r && r.success) { log(`Won ${go.length} card${go.length === 1 ? "" : "s"}: sent to ${name(pile)}.`); left = left.filter(it => !go.includes(it)); }
-      else log(`Couldn't send won cards to ${name(pile)} (status ${errOf(r)}).`);
+      if (!(r && r.success)) { log(`Couldn't send won cards to ${name(pile)} (status ${errOf(r)}).`); continue; }
+      // "Success" only means EA took the request: its answer lists the cards that really moved.
+      const ids = r.data && Array.isArray(r.data.itemIds) ? new Set(r.data.itemIds.map(String)) : null;
+      const moved = await offTargets(ids ? go.filter(it => ids.has(String(it.id))) : go, pile);
+      if (moved.length) log(`Won ${moved.length} card${moved.length === 1 ? "" : "s"}: sent to ${name(pile)}.`);
+      if (moved.length < go.length) log(`EA didn't move ${go.length - moved.length} won card${go.length - moved.length === 1 ? "" : "s"} to ${name(pile)}${pile === P.CLUB ? " (most likely players you already have)" : ""}.`);
+      left = left.filter(it => !moved.includes(it));
     }
-    if (left.length) left = await leaveInUnassigned(left, to === "unassigned" ? "" : "no room elsewhere, so ");
-    return left;
+    if (left.length) left = await leaveInUnassigned(left, to === "unassigned" ? "" : "couldn't go elsewhere, so ");
+    const given = left.filter(it => (run.tries.get(String(it.id)) || 0) >= 2);
+    if (given.length) log(`${given.length} won card${given.length === 1 ? "" : "s"} can't be taken off your targets, so ${given.length === 1 ? "it's" : "they're"} left there. Move ${given.length === 1 ? "it" : "them"} by hand on the Transfer Targets screen to free the space.`);
+    return left.concat(stuck);
+  }
+  // Which of the cards EA says it moved have really gone from the targets. One that moved but still holds a
+  // target is taken off the list, once it's been seen where it was sent.
+  async function offTargets(cards, pile) {
+    if (!cards.length) return cards;
+    const items = await readTargets();
+    tally(items);
+    const on = new Set(items.map(it => String(it.id))), held = cards.filter(it => on.has(String(it.id)));
+    if (!held.length) return cards;
+    let at = new Set();
+    try {
+      let list = [];
+      if (pile === PILE().CLUB) {
+        try { repositories.Item.club.reset(); } catch (_) {} // eslint-disable-line no-undef
+        list = A().pageAll ? await A().pageAll(c => svc().Club.search(c), "club") : [];
+      } else list = itemsOf(await observe(svc().Item.requestTransferItems()));
+      at = new Set(list.map(it => String(it.id)));
+    } catch (_) {}
+    const there = held.filter(it => at.has(String(it.id)));
+    let freed = false;
+    if (there.length) {
+      await sleep(gap(900, 1900));
+      const r = await observe(svc().Item.untarget(there));
+      freed = !!(r && r.success);
+    }
+    return cards.filter(it => !held.includes(it) || (freed && there.includes(it)));
   }
   // Free places on the transfer list, read fresh (all of them when EA's app can't say).
   async function transferRoom() {
@@ -349,6 +389,7 @@
       const b = await observe(svc().Item.bid(it, amt));
       const bc = errOf(b);
       if (b && b.success) {
+        run.fullHits = 0;
         run.mine.add(tid(a)); run.held += amt;
         if (again) { run.rebids++; log(`Outbid on ${cardName(it)}: bid again, ${fmt(amt)}.`); }
         else { run.have++; run.bids++; run.liveMine++; log(`Bid ${fmt(amt)} on ${cardName(it)}, ${Math.max(0, Math.round(a.expires / 60))} min left. Targets ${run.have}/${run.limit}.`); }
@@ -356,7 +397,7 @@
       }
       if (bc === CAPTCHA) throw stop("EA wants a captcha. Stopped: solve it in the Web App before using the market again, and give it a rest.");
       if (bc === NO_COINS) throw stop("Not enough coins for another bid. Stopped.");
-      if (bc === FULL) { run.have = run.limit; return false; }
+      if (bc === FULL) { run.have = run.limit; run.fullHits++; return false; }
       if (bc === NO_TRADE) { log(`Missed ${cardName(it)}: it has ended.`); return false; }
       if (bc === DENIED) {
         if (!cycling()) { log(`Missed ${cardName(it)} (bid on meanwhile).`); return false; }
@@ -499,7 +540,7 @@
     const goOn = s.keepGoing && !(s.runMinutes > 0), timed = s.runMinutes > 0 || goOn;
     run = { done: false, stopped: false, log: [], bids: 0, held: 0, spent: 0, won: 0, winning: 0, searches: 0, errors: 0, s, timed: timed && !goOn, goOn: timed,
       amount: validBid(s.amount), seen: new Set(), limit: targetsLimit(), have: 0, until: goOn ? Infinity : timed ? Date.now() + s.runMinutes * 60e3 : 0,
-      mine: new Set(), liveMine: 0, lastTidy: 0, lastCheck: 0, rebids: 0, wonIds: new Set(), lostIds: new Set(), lost: 0 };
+      mine: new Set(), liveMine: 0, lastTidy: 0, lastCheck: 0, dead: 0, rebids: 0, tries: new Map(), fullHits: 0, wonIds: new Set(), lostIds: new Set(), lost: 0 };
     draw();
     try {
       const what = `${s.playerId ? s.playerName + " " : ""}${s.rating ? s.rating + "-rated " : ""}${s.quality !== "any" ? s.quality + " " : ""}${s.rarity === ANY ? "" : s.rarity === REGULAR ? "regular " : rarityName(s.rarity) + " "}cards`;
@@ -561,6 +602,15 @@
         const before = run.have;
         run.have = (await tidy(s)).length;
         run.nothingFreed = run.have >= before;
+        // Nothing left that could free a place: say so and stop, instead of going round in circles.
+        if (bidding && !run.liveMine && !run.winning) {
+          if (run.have >= run.limit && run.nothingFreed) { if (++run.dead >= 3) throw stop(`Your Transfer Targets are full (${run.have} of ${run.limit}) with cards that can't be cleared, and none of your bids are live. Clear them on the Transfer Targets screen, then start again.`); }
+          else run.dead = 0;
+        }
+        if (run.fullHits) {
+          if (run.fullHits >= 3 && !run.liveMine) { const un = await unassignedIds().catch(() => null); throw stop(`EA says there's no room for more cards (${run.have} of ${run.limit} targets used${un ? `, ${un.size} in Unassigned` : ""}). Clear some Unassigned cards and targets, then start again.`); }
+          run.nothingFreed = true; // EA refused a bid for lack of room: wait before trying again
+        }
         if (!run.nothingFreed) run.saidWait = false;
       }
       log("Stopped.");
@@ -585,7 +635,7 @@
     .btn.pri{background:#22e3c3;color:#04201b;border-color:#22e3c3}.btn.stop{background:#e2524f;border-color:#e2524f;color:#fff}.btn:disabled{opacity:.5;cursor:default}
     .f{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:12px}
     label{display:flex;gap:8px;align-items:center;background:#101d31;border:1px solid #1f3049;border-radius:8px;padding:8px 10px}
-    input,select{background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px;font:inherit}input{width:76px}
+    input,select{background:#0a1322;color:inherit;border:1px solid #2a3d5a;border-radius:6px;padding:4px;font:inherit}input{width:76px}label{min-width:0}select{min-width:0;max-width:100%;flex:0 1 auto}
     .note{background:#2a2108;border:1px solid #5a4510;color:#ffe2a0;border-radius:10px;padding:9px 12px;margin-top:12px;font-size:13px}
     .stats{display:flex;gap:16px;margin-top:12px}.stats b{display:block;font-size:18px}
     .x{background:none;border:0;color:#ff9b9b;cursor:pointer;font-size:12px;padding:0 4px}
