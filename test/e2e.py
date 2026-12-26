@@ -1350,6 +1350,51 @@ with sync_playwright() as p:
                                       {"defId": 0, "masked": 0, "rarities": [3], "level": "gold", "maxBuy": 9000},
                                       {"defId": 0, "masked": 70017, "rarities": [], "level": "any", "maxBuy": 5000}], vk["crit"]
             assert vk["buys"] == [[81, 11000], [82, 8000], [83, 4000]], vk["buys"]
+            # Keep buying after a card is bought (up to 2 of each), stop before buying when the transfer list is full; FUTNEXT prices per entry
+            xp.evaluate("""() => {
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              let id = 200;
+              window.__kp = { searches: [], buys: [], moves: [], full: false };
+              window.__gxApi.pageAll = async () => [];
+              S.Item.requestTransferItems = () => obs({ success: true, status: 200, response: { items: [] } });
+              S.Item.searchTransferMarket = c => { const d = c.maskedDefId || c.defId[0]; window.__kp.searches.push(d); id++;
+                return obs({ success: true, status: 200, data: { items: [{ id, definitionId: d, databaseId: d, rareflag: 0, rating: 73, isTradeable: () => true, isPlayer: () => true, _auction: { tradeId: 'T' + id, buyNowPrice: 3000, expires: 3000 } }] } }); };
+              S.Item.bid = it => { window.__kp.buys.push(it.definitionId); return obs({ success: true, status: 200 }); };
+              S.Item.move = (items, pile) => { window.__kp.moves.push(pile); return obs({ success: true, status: 200 }); };
+              repositories.Item.isPileFull = p => p === 5 && window.__kp.full;
+              window.__gxApi.futnextHere = async () => true;
+              window.__gxApi.getPrices = async ids => { window.__kp.asked = ids; return { prices: { 70017: 900, 50401665: 21000, 67178881: 18000, 801: 0 }, asked: 1, failed: 0 }; };
+              const e = (o) => Object.assign({ defId: 0, playerId: 0, name: 'x', r: 73, rarity: -1, level: 'any', rating: 0, price: 5000 }, o);
+              localStorage.setItem('gx-stock-v1', JSON.stringify({ price: 5000, skipOwned: true, spend: 0, list: [e({ defId: 801, playerId: 801, rarity: 0, key: 'd801' }), e({ playerId: 70017, key: 'p70017r-1qanyo0' })] }));
+            }""")
+            sh.locator("button[data-a=close]").click(); sh.locator(".fab").click(); xp.wait_for_timeout(500)
+            fnc = lambda k: sh.locator(f"td[data-fn='{k}']").inner_text()
+            assert fnc("d801") == "\u2013" and fnc("p70017r-1qanyo0") == "from 900", (fnc("d801"), fnc("p70017r-1qanyo0"))
+            assert sorted(xp.evaluate("window.__kp.asked")) == ["100733313", "50401665", "67178881", "70017", "801"], xp.evaluate("window.__kp.asked")
+            xp.evaluate("() => { const s = JSON.parse(localStorage.getItem('gx-stock-v1')); s.list.push(Object.assign({}, s.list[1], { rarity: 3, key: 'p70017r3qanyo0' })); localStorage.setItem('gx-stock-v1', JSON.stringify(s)); }")
+            sh.locator("button[data-a=close]").click(); sh.locator(".fab").click(); xp.wait_for_timeout(500)
+            assert fnc("p70017r3qanyo0") == "from 18,000", fnc("p70017r3qanyo0")
+            sh.locator("button[data-del='p70017r3qanyo0']").click()
+            sh.locator("input[data-f=keep]").check()
+            assert sh.locator("input[data-f=skipOwned]").is_disabled() and "No spend limit is set" in sh.locator(".card").inner_text()
+            sh.locator("input[data-f=keepMax]").fill("2"); sh.locator("input[data-f=keepMax]").dispatch_event("change")
+            def stock_run():
+                sh.locator("button[data-a=start]").click()
+                for _ in range(300):
+                    if xp.evaluate("!!(window.__gxStock.state() && window.__gxStock.state().done)"): break
+                    xp.wait_for_timeout(100)
+                xp.wait_for_timeout(100)
+            stock_run()
+            kp = xp.evaluate("window.__kp")
+            assert kp["searches"] == [801, 70017, 801, 70017] and kp["buys"] == [801, 70017, 801, 70017], kp      # still in turns, 2 of each
+            assert kp["moves"] == [7, 7, 5, 5], kp["moves"]                                                          # first to the club, extra to the transfer list
+            assert "bought 2 of 2, last 3,000" in sh.locator(".card").inner_text()
+            assert len(xp.evaluate("JSON.parse(localStorage.getItem('gx-stock-v1')).list")) == 2                      # and still on the list
+            xp.evaluate("() => { window.__kp.buys = []; window.__kp.full = true; const s = JSON.parse(localStorage.getItem('gx-stock-v1')); s.keepMax = 0; localStorage.setItem('gx-stock-v1', JSON.stringify(s)); }")
+            stock_run()
+            assert xp.evaluate("window.__kp.buys") == [801, 70017] and "transfer list is full" in xp.evaluate("window.__gxStock.state().log[0]"), xp.evaluate("[window.__kp.buys, window.__gxStock.state().log]")
+            xp.evaluate("() => { repositories.Item.isPileFull = () => false; const s = JSON.parse(localStorage.getItem('gx-stock-v1')); s.keep = false; localStorage.setItem('gx-stock-v1', JSON.stringify(s)); }")
+            print("ok  stock club, keep buying: a bought player stays in turn (up to N of each), extra copies go to the transfer list, and it stops before buying when that's full; each entry shows its FUTNEXT price (the cheapest card it covers)")
             print("ok  stock club versions: picks a player's version (one choice per rarity, covering every card of it in one search), a rarity + quality with no player, or any version of a player, each searched the way FUTNEXT does (defId / rarities + level / maskedDefId); too-broad entries refused")
             # Swap from the transfer list
             xp.evaluate("""() => {

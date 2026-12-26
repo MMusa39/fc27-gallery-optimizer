@@ -5485,7 +5485,7 @@ window.GallerySolver = (${solverSrc})(window);
   }
   // The regular card a club copy would be matched on, for "skip what I own" (0 when it can't be known).
   const ownedDef = p => p.defId || (p.playerId && (p.rarity === REG || p.rarity === ANYR) ? p.playerId : 0);
-  const load = () => { let s; try { s = Object.assign({ list: [], price: 7500, skipOwned: true, spend: 0 }, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { s = { list: [], price: 7500, skipOwned: true, spend: 0 }; } s.list = s.list.map(norm).filter(Boolean); return s; };
+  const load = () => { let s; try { s = Object.assign({ list: [], price: 7500, skipOwned: true, spend: 0, keep: false, keepMax: 0 }, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { s = { list: [], price: 7500, skipOwned: true, spend: 0, keep: false, keepMax: 0 }; } s.list = s.list.map(norm).filter(Boolean); return s; };
   const save = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (_) {} };
   // A FUTNEXT filters file: { filters: { NAME: { playerData: { id, firstName, lastName, commonName, rating }, criteria: { maxBuy }, baseSetting: { buySetting: { buyPrice } } } } }
   // Same meaning as in FUTNEXT: the player (any version unless a rarity is set), rarity, quality, max Buy Now.
@@ -5868,11 +5868,14 @@ window.GallerySolver = (${solverSrc})(window);
       let todo = [];
       for (const p of list) {
         const mine = run.club.get(ownedDef(p)) || [];
-        if (s.skipOwned && mine.some(c => is(c, "isTradeable"))) { run.status[p.key] = "owned"; continue; }
+        if (s.skipOwned && !s.keep && mine.some(c => is(c, "isTradeable"))) { run.status[p.key] = "owned"; continue; }
         run.status[p.key] = "looking";
         todo.push(p);
       }
-      log(`Stocking ${todo.length} player${todo.length === 1 ? "" : "s"}${list.length > todo.length ? ` (${list.length - todo.length} skipped: you already own a tradeable copy)` : ""}. Runs until all are bought, for up to ${Math.round((run.until - Date.now()) / 60e3)} min.`);
+      log(`Stocking ${todo.length} player${todo.length === 1 ? "" : "s"}${list.length > todo.length ? ` (${list.length - todo.length} skipped: you already own a tradeable copy)` : ""}. ${s.keep ? `Keeps buying each one${s.keepMax > 0 ? `, up to ${s.keepMax} of each` : " until you stop it"}, for up to` : "Runs until all are bought, for up to"} ${Math.round((run.until - Date.now()) / 60e3)} min.`);
+      // Keep mode: extra copies go to the transfer list, so its fill level has to be current and have room.
+      const got = new Map(), P = PILE();
+      if (s.keep) { try { await observe(svc().Item.requestTransferItems()); } catch (_) {} }
       let pass = 0;
       while (todo.length && !run.stopped) {
         pass++;
@@ -5881,6 +5884,8 @@ window.GallerySolver = (${solverSrc})(window);
         for (const p of todo.slice()) {
           if (run.stopped) break;
           if (s.spend > 0 && run.spent >= s.spend) throw stop(`Reached your spend limit of ${fmt(s.spend)}.`);
+          if (s.keep && full(P.TRANSFER) && (got.get(p.key) || !ownedDef(p) || (run.club.get(ownedDef(p)) || []).some(c => is(c, "isTradeable"))))
+            throw stop("Stopped before buying more: your transfer list is full, and extra copies go there. Clear some space, then start again.");
           const res = await searchFor(p, s.spend > 0 ? s.spend - run.spent : null);
           if (run.stopped) break;
           if (!res || !res.found) continue;
@@ -5890,10 +5895,11 @@ window.GallerySolver = (${solverSrc})(window);
             continue;
           }
           const it = res.it, price = res.price;
-          run.bought++; run.spent += price; run.status[p.key] = "bought " + fmt(price);
+          run.bought++; run.spent += price; got.set(p.key, (got.get(p.key) || 0) + 1);
+          run.status[p.key] = s.keep ? `bought ${got.get(p.key)}${s.keepMax > 0 ? ` of ${s.keepMax}` : ""}, last ${fmt(price)}` : "bought " + fmt(price);
           const where = await place(it, p);
           log(`Bought ${p.name} for ${fmt(price)} (reacted in ${res.react.toFixed(1)} ms${res.tries > 1 ? `, on try ${res.tries}` : ""}): ${where}.`);
-          todo = todo.filter(x => x !== p);
+          if (!s.keep || (s.keepMax > 0 && got.get(p.key) >= s.keepMax)) todo = todo.filter(x => x !== p);
           draw();
         }
         if (!run.stopped && todo.length && run.bought === before) log(`Pass ${pass}: nothing at or under the price for the ${todo.length} player${todo.length === 1 ? "" : "s"} left (${run.searches} searches so far).`);
@@ -5971,7 +5977,7 @@ window.GallerySolver = (${solverSrc})(window);
     swFab = root.querySelector(".swfab");
     blFab = root.querySelector(".blfab");
     blFab.addEventListener("click", () => { view = "bulk"; root.querySelector(".wrap").hidden = false; if (bl && (bl.phase === "running" || bl.phase === "finding")) draw(); else findBulk(); });
-    fab.addEventListener("click", () => { view = "stock"; root.querySelector(".wrap").hidden = false; draw(); });
+    fab.addEventListener("click", () => { view = "stock"; if (!run || run.done) { fnP = new Map(); fnAsked = new Set(); fnOff = false; } root.querySelector(".wrap").hidden = false; draw(); });
     swFab.addEventListener("click", () => { view = "swap"; root.querySelector(".wrap").hidden = false; draw(); if (!sw || sw.phase === "done" || (sw.phase === "found" && !sw.list.length)) findSwaps(); });
     const wrap = root.querySelector(".wrap");
     wrap.addEventListener("click", e => {
@@ -6042,6 +6048,7 @@ window.GallerySolver = (${solverSrc})(window);
         return;
       }
       if (t.dataset.f === "skipOwned") s.skipOwned = t.checked;
+      else if (t.dataset.f === "keep") { s.keep = t.checked; save(s); draw(); return; }
       else if (t.dataset.f) s[t.dataset.f] = Number(t.value) || 0;
       save(s);
     });
@@ -6143,6 +6150,49 @@ window.GallerySolver = (${solverSrc})(window);
         ${sw && sw.log.length ? `<pre>${esc(sw.log.join("\n"))}</pre>` : ""}
     </div>`;
   }
+  // ---------- FUTNEXT price beside each entry ----------
+  // An exact card: its price. A player (any version, or one rarity with several cards): the cheapest of the
+  // cards the entry covers, shown as "from". No player: too many cards to price, so a dash.
+  let fnP = new Map(), fnAsked = new Set(), fnOff = false;
+  async function fnCards(p) {
+    if (p.defId) return [String(p.defId)];
+    if (!p.playerId) return [];
+    const cards = (await cardList()).filter(c => Number(c.playerId) === Number(p.playerId))
+      .map(c => ({ definitionId: Number(c.defId || c.id), databaseId: p.playerId, rareflag: c.rareflag || 0, rating: c.rating }));
+    const base = (await playerIndex()).find(x => Number(x.id) === Number(p.playerId));
+    if (!cards.some(c => c.definitionId === Number(p.playerId))) cards.push({ definitionId: Number(p.playerId), databaseId: p.playerId, rareflag: 0, rating: (base && base.r) || p.r });
+    return cards.filter(c => fits(p, c)).map(c => String(c.definitionId));
+  }
+  const fnText = k => {
+    const v = fnP.get(k);
+    if (v === undefined && !fnOff) return '<span class="mut">\u2026</span>';
+    return v && v.price > 0 ? (v.n > 1 ? '<span class="mut">from</span> ' : "") + fmt(v.price) : '<span class="mut">\u2013</span>';
+  };
+  const FN_NOTE = "No FUTNEXT prices: the FUTNEXT enhancer isn't answering in this browser.";
+  // Written straight into the cells, so an open price box keeps its focus.
+  function fnPaint() {
+    root.querySelectorAll("[data-fn]").forEach(el => { el.innerHTML = fnText(el.dataset.fn); });
+    const n = root.querySelector("[data-fnnote]"); if (n) n.textContent = fnOff ? FN_NOTE : "";
+  }
+  async function fnLoad(list) {
+    const todo = list.filter(p => !fnAsked.has(p.key)), map = fnP;
+    if (fnOff || !todo.length) return;
+    todo.forEach(p => fnAsked.add(p.key));
+    let ok = false;
+    const defs = new Map();
+    try {
+      const api = A();
+      if (api.futnextHere && await api.futnextHere()) {
+        for (const p of todo) defs.set(p.key, await fnCards(p));
+        const ids = [...new Set([...defs.values()].flat())], prices = ids.length ? (await api.getPrices(ids)).prices || {} : {};
+        for (const [k, ds] of defs) { const have = ds.map(d => prices[d]).filter(v => v > 0); map.set(k, { price: have.length ? Math.min(...have) : 0, n: ds.length }); }
+        ok = true;
+      }
+    } catch (_) { ok = defs.size > 0; todo.forEach(p => { if (!map.has(p.key)) map.set(p.key, { price: 0, n: 0 }); }); }
+    if (map !== fnP) return;
+    if (!ok) fnOff = true;
+    if (root) fnPaint();
+  }
   function draw() {
     if (!root) return;
     const going = run && !run.done, s = load();
@@ -6161,7 +6211,7 @@ window.GallerySolver = (${solverSrc})(window);
       if (v.startsWith("bought")) return `<span class="tag ok">${esc(v)}</span>`;
       return `<span class="tag">${esc(v)}</span>`;
     };
-    const rows = s.list.map(p => `<tr><td>${esc(p.name)}</td><td>${p.ver ? `<span class="tag">${esc(p.ver)}</span>` : ""}</td><td>${p.r || ""}</td><td><input type="number" data-price="${esc(p.key)}" value="${p.price}" step="50" min="200" ${going ? "disabled" : ""}></td><td>${st(p.key)}</td><td>${going ? "" : `<button class="x" data-del="${esc(p.key)}" title="Remove ${esc(p.name)}">\u2715 remove</button>`}</td></tr>`).join("");
+    const rows = s.list.map(p => `<tr><td>${esc(p.name)}</td><td>${p.ver ? `<span class="tag">${esc(p.ver)}</span>` : ""}</td><td>${p.r || ""}</td><td data-fn="${esc(p.key)}">${fnText(p.key)}</td><td><input type="number" data-price="${esc(p.key)}" value="${p.price}" step="50" min="200" ${going ? "disabled" : ""}></td><td>${st(p.key)}</td><td>${going ? "" : `<button class="x" data-del="${esc(p.key)}" title="Remove ${esc(p.name)}">\u2715 remove</button>`}</td></tr>`).join("");
     if (!form.price) form.price = s.price;
     if (!rarityOpts) loadRarities().then(() => draw());
     const dis = going ? "disabled" : "", ver = form.player && form.ver !== "any";
@@ -6196,16 +6246,20 @@ window.GallerySolver = (${solverSrc})(window);
         <button class="btn" data-a="clear" ${going || !s.list.length ? "disabled" : ""}>Clear list</button>
         <span class="mut small">${esc(flashMsg)}</span>
       </div>
-      ${s.list.length ? `<table><tr><th>Card</th><th>Version / filters</th><th>OVR</th><th>Max Buy Now</th><th>This run</th><th></th></tr>${rows}</table>` : '<div class="mut small" style="margin-top:10px">Nothing on the list yet. Add a card, a whole rating, or import a FUTNEXT filters file.</div>'}
+      ${s.list.length ? `<table><tr><th>Card</th><th>Version / filters</th><th>OVR</th><th>FUTNEXT</th><th>Max Buy Now</th><th>This run</th><th></th></tr>${rows}</table><div class="mut small" data-fnnote>${fnOff ? FN_NOTE : ""}</div>` : '<div class="mut small" style="margin-top:10px">Nothing on the list yet. Add a card, a whole rating, or import a FUTNEXT filters file.</div>'}
       <div class="row" style="margin-top:12px">
-        <label><input type="checkbox" data-f="skipOwned" ${s.skipOwned ? "checked" : ""} ${going ? "disabled" : ""} style="width:auto"> Skip players I already own a tradeable copy of</label>
+        <label><input type="checkbox" data-f="keep" ${s.keep ? "checked" : ""} ${dis} style="width:auto"> Keep buying a player after one is bought</label>
+        ${s.keep ? `<label>Up to <input type="number" data-f="keepMax" value="${s.keepMax || 0}" min="0" max="100" style="width:60px" ${dis}> of each (0 = no limit)</label>` : ""}
+        <label><input type="checkbox" data-f="skipOwned" ${s.skipOwned && !s.keep ? "checked" : ""} ${going || s.keep ? "disabled" : ""} style="width:auto"> Skip players I already own a tradeable copy of</label>
         <label>Spend limit <input type="number" data-f="spend" value="${s.spend}" step="1000" min="0" ${going ? "disabled" : ""}> (0 = none)</label>
       </div>
+      ${s.keep ? `<div class="note">Keep buying is on: extra copies go to your transfer list, and it stops when that's full.${s.spend > 0 ? "" : " No spend limit is set, so it can use all your coins."}</div>` : ""}
       <div class="note">This buys cards with your coins. 2 s between searches with a 15 s pause every minute, one buy per search, bought with no delay; it stops at the first 401, 429, 458 (captcha), 470 (coins), 494, 512 or 521 from EA, or after a run of 60\u2013120 min. EA doesn't allow automated trading and watches for it.</div>
       ${run ? `<div class="row" style="margin-top:10px"><span>Bought <b>${run.bought}</b></span><span>Spent <b>${fmt(run.spent)}</b></span><span>Searches <b>${run.searches}</b></span>${run.react.length ? `<span>Reaction <b>${(run.react.reduce((a, b) => a + b, 0) / run.react.length).toFixed(1)} ms</b></span>` : ""}${going && run.last ? `<span class="mut">Last searched: ${esc(run.last)}${run.lastFound ? ` (${run.lastFound} found)` : ""}</span>` : ""}</div>` : ""}
       <div class="row" style="margin-top:12px"><span class="sp"></span>${going ? `<button class="btn stop" data-a="stop">Stop</button>` : `<button class="btn pri" data-a="start" ${s.list.length ? "" : "disabled"}>Start</button>`}</div>
       ${run && run.log.length ? `<pre>${esc(run.log.join("\n"))}</pre>` : ""}
     </div>`;
+    fnLoad(s.list);
   }
   window.__gxStockReset = () => { index = null; };
   window.__gxStock = { start: () => start(), stop: () => { if (run) run.stopped = true; }, state: () => run, importFutnext };
