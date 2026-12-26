@@ -5485,7 +5485,7 @@ window.GallerySolver = (${solverSrc})(window);
   }
   // The regular card a club copy would be matched on, for "skip what I own" (0 when it can't be known).
   const ownedDef = p => p.defId || (p.playerId && (p.rarity === REG || p.rarity === ANYR) ? p.playerId : 0);
-  const load = () => { let s; try { s = Object.assign({ list: [], price: 7500, skipOwned: true, spend: 0, keep: false, keepMax: 0 }, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { s = { list: [], price: 7500, skipOwned: true, spend: 0, keep: false, keepMax: 0 }; } s.list = s.list.map(norm).filter(Boolean); return s; };
+  const load = () => { let s; try { s = Object.assign({ list: [], price: 7500, skipOwned: true, spend: 0, keep: false, keepMax: 0, gapMin: 3, gapMax: 4 }, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { s = { list: [], price: 7500, skipOwned: true, spend: 0, keep: false, keepMax: 0, gapMin: 3, gapMax: 4 }; } s.list = s.list.map(norm).filter(Boolean); return s; };
   const save = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (_) {} };
   // A FUTNEXT filters file: { filters: { NAME: { playerData: { id, firstName, lastName, commonName, rating }, criteria: { maxBuy }, baseSetting: { buySetting: { buyPrice } } } } }
   // Same meaning as in FUTNEXT: the player (any version unless a rarity is set), rarity, quality, max Buy Now.
@@ -5597,6 +5597,9 @@ window.GallerySolver = (${solverSrc})(window);
     });
   }
 
+  // Seconds between searches: a random time in your range (3-4 s unless you change it, never under 1 s).
+  const gapOf = s => { const lo = Math.max(1, Number(s.gapMin) || 3); return [lo, Math.max(lo, Number(s.gapMax) || 4)]; };
+  const gapText = s => { const [a, b] = gapOf(s); return a === b ? `${a} s` : `${a}\u2013${b} s`; };
   // Waits for the next search slot, then searches one player and buys if there's a card.
   async function searchFor(p, budget) {
     if (Date.now() >= run.pauseAt) {
@@ -5605,7 +5608,8 @@ window.GallerySolver = (${solverSrc})(window);
       run.pauseAt = Date.now() + 60e3;
       if (run.stopped) return null;
     }
-    await sleep(gap(2000, 2000));
+    const g = gapOf(run.s);
+    await sleep(gap(g[0] * 1000, g[1] * 1000));
     if (run.stopped) return null;
     run.minBuy = nextStep(run.minBuy) > 700 || nextStep(run.minBuy) >= p.price ? 0 : nextStep(run.minBuy);
     const res = await searchAndBuy(p, budget);
@@ -6050,6 +6054,12 @@ window.GallerySolver = (${solverSrc})(window);
       if (t.dataset.f === "skipOwned") s.skipOwned = t.checked;
       else if (t.dataset.f === "keep") { s.keep = t.checked; save(s); draw(); return; }
       else if (t.dataset.f) s[t.dataset.f] = Number(t.value) || 0;
+      if (t.dataset.f === "gapMin" || t.dataset.f === "gapMax") { // keep the pair valid, and show what will be used
+        if (t.dataset.f === "gapMin") { s.gapMin = Math.max(1, s.gapMin || 3); s.gapMax = Math.max(s.gapMin, s.gapMax); }
+        else { s.gapMax = Math.max(1, s.gapMax || 4); s.gapMin = Math.min(s.gapMin, s.gapMax); }
+        for (const k of ["gapMin", "gapMax"]) { const el = root.querySelector(`[data-f=${k}]`); if (el) el.value = s[k]; }
+        const n = root.querySelector("[data-gapnote]"); if (n) n.textContent = gapText(s);
+      }
       save(s);
     });
   }
@@ -6251,10 +6261,11 @@ window.GallerySolver = (${solverSrc})(window);
         <label><input type="checkbox" data-f="keep" ${s.keep ? "checked" : ""} ${dis} style="width:auto"> Keep buying a player after one is bought</label>
         ${s.keep ? `<label>Up to <input type="number" data-f="keepMax" value="${s.keepMax || 0}" min="0" max="100" style="width:60px" ${dis}> of each (0 = no limit)</label>` : ""}
         <label><input type="checkbox" data-f="skipOwned" ${s.skipOwned && !s.keep ? "checked" : ""} ${going || s.keep ? "disabled" : ""} style="width:auto"> Skip players I already own a tradeable copy of</label>
+        <label>Seconds between searches <input type="number" data-f="gapMin" value="${gapOf(s)[0]}" min="1" max="120" step="0.5" style="width:56px" ${dis}> to <input type="number" data-f="gapMax" value="${gapOf(s)[1]}" min="1" max="120" step="0.5" style="width:56px" ${dis}></label>
         <label>Spend limit <input type="number" data-f="spend" value="${s.spend}" step="1000" min="0" ${going ? "disabled" : ""}> (0 = none)</label>
       </div>
       ${s.keep ? `<div class="note">Keep buying is on: extra copies go to your transfer list, and it stops when that's full.${s.spend > 0 ? "" : " No spend limit is set, so it can use all your coins."}</div>` : ""}
-      <div class="note">This buys cards with your coins. 2 s between searches with a 15 s pause every minute, one buy per search, bought with no delay; it stops at the first 401, 429, 458 (captcha), 470 (coins), 494, 512 or 521 from EA, or after a run of 60\u2013120 min. EA doesn't allow automated trading and watches for it.</div>
+      <div class="note">This buys cards with your coins. <span data-gapnote>${gapText(s)}</span> between searches with a 15 s pause every minute, one buy per search, bought with no delay; it stops at the first 401, 429, 458 (captcha), 470 (coins), 494, 512 or 521 from EA, or after a run of 60\u2013120 min. EA doesn't allow automated trading and watches for it.</div>
       ${run ? `<div class="row" style="margin-top:10px"><span>Bought <b>${run.bought}</b></span><span>Spent <b>${fmt(run.spent)}</b></span><span>Searches <b>${run.searches}</b></span>${run.react.length ? `<span>Reaction <b>${(run.react.reduce((a, b) => a + b, 0) / run.react.length).toFixed(1)} ms</b></span>` : ""}${going && run.last ? `<span class="mut">Last searched: ${esc(run.last)}${run.lastFound ? ` (${run.lastFound} found)` : ""}</span>` : ""}</div>` : ""}
       <div class="row" style="margin-top:12px"><span class="sp"></span>${going ? `<button class="btn stop" data-a="stop">Stop</button>` : `<button class="btn pri" data-a="start" ${s.list.length ? "" : "disabled"}>Start</button>`}</div>
       ${run && run.log.length ? `<pre>${esc(run.log.join("\n"))}</pre>` : ""}

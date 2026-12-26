@@ -1394,7 +1394,21 @@ with sync_playwright() as p:
             stock_run()
             assert xp.evaluate("window.__kp.buys") == [801, 70017] and "transfer list is full" in xp.evaluate("window.__gxStock.state().log[0]"), xp.evaluate("[window.__kp.buys, window.__gxStock.state().log]")
             xp.evaluate("() => { repositories.Item.isPileFull = () => false; const s = JSON.parse(localStorage.getItem('gx-stock-v1')); s.keep = false; localStorage.setItem('gx-stock-v1', JSON.stringify(s)); }")
-            print("ok  stock club, keep buying: a bought player stays in turn (up to N of each), extra copies go to the transfer list, and it stops before buying when that's full; each entry shows its FUTNEXT price (the cheapest card it covers)")
+            # Seconds between searches: 3-4 by default, editable, kept valid, and actually used
+            sh.locator("button[data-a=close]").click(); sh.locator(".fab").click()
+            gv = lambda: [sh.locator(f"input[data-f={k}]").input_value() for k in ("gapMin", "gapMax")]
+            assert gv() == ["3", "4"] and "3\u20134 s between searches" in sh.locator(".card").inner_text(), gv()
+            def setg(k, v): sh.locator(f"input[data-f={k}]").fill(v); sh.locator(f"input[data-f={k}]").dispatch_event("change")
+            setg("gapMin", "6"); assert gv() == ["6", "6"], gv()
+            setg("gapMin", "0"); setg("gapMax", "1.5"); assert gv() == ["1.5", "1.5"] or gv() == ["1", "1.5"], gv()
+            setg("gapMax", "1"); assert gv() == ["1", "1"], gv()
+            xp.evaluate("""() => { window.__oldGap = window.__gxStockGapMs; window.__gxStockGapMs = null; window.__ts = [];
+              services.Item.searchTransferMarket = () => { window.__ts.push(performance.now()); return { observe(s, cb) { setTimeout(() => cb({ unobserve() {} }, { success: true, status: 200, data: { items: [] } }), 5); } }; }; }""")
+            sh.locator("button[data-a=start]").click(); xp.wait_for_timeout(3800); sh.locator("button[data-a=stop]").click(); xp.wait_for_timeout(1500)
+            ts = xp.evaluate("window.__ts"); gaps = [b - a for a, b in zip(ts, ts[1:])]
+            assert len(gaps) >= 1 and all(950 <= g <= 1500 for g in gaps), gaps
+            xp.evaluate("window.__gxStockGapMs = window.__oldGap")
+            print("ok  stock club, keep buying: a bought player stays in turn (up to N of each), extra copies go to the transfer list, and it stops before buying when that's full; each entry shows its FUTNEXT price (the cheapest card it covers); seconds between searches default to 3-4 and can be set")
             print("ok  stock club versions: picks a player's version (one choice per rarity, covering every card of it in one search), a rarity + quality with no player, or any version of a player, each searched the way FUTNEXT does (defId / rarities + level / maskedDefId); too-broad entries refused")
             # Swap from the transfer list
             xp.evaluate("""() => {
