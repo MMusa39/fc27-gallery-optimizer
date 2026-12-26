@@ -1120,6 +1120,45 @@ with sync_playwright() as p:
             assert f"Won {st['won']} of {st['bids']}" in blog[0], blog[0]
             bh.locator("button[data-a=close]").click()
             print(f"ok  auto-bid, timed: {len(bids2)} bids of 400, tally won {st['won']} / lost {st['lost']}; when targets filled, cleared {len(untargeted)} expired cards, sent {len(moved)} won cards on (duplicates to the transfer list); stopped after its last bids finished")
+            # Keep going with no time limit: targets fill, the transfer list is full, so won duplicates are left in Unassigned
+            # (only once EA shows them there; the first one is checked) and their targets freed; ends at the search limit, tidied.
+            xp.evaluate("""() => {
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              window.__watch = []; window.__untargeted = []; window.__moved = []; window.__bids = []; window.__un = new Set(); window.__maxHeld = 0;
+              const bid0 = S.Item.bid; let n = 0;
+              const base = S.Item.searchTransferMarket;
+              window.__oldSearch = base; window.__oldBid2 = bid0;
+              S.Item.searchTransferMarket = () => { n++; const it = { id: 9000 + n, definitionId: 1, rating: 82, rareflag: 0, _auction: { tradeId: 9000 + n, currentBid: 0, startingBid: 150, buyNowPrice: 5000, expires: 60, tradeState: 'active', bidState: 'none' } };
+                return obs({ success: true, status: 200, data: { items: [it] } }); };
+              S.Item.bid = (it, amount) => { const o = bid0(it, amount); const w = window.__watch[window.__watch.length - 1]; w.isDuplicate = () => true; window.__maxHeld = Math.max(window.__maxHeld, window.__watch.length); return o; };
+              S.Item.requestUnassignedItems = () => { window.__watch.filter(i => i._auction.state === 'won').forEach(i => window.__un.add(i.id)); return obs({ success: true, status: 200, response: { items: [...window.__un].map(id => ({ id })) } }); };
+              S.Item.requestTransferItems = () => obs({ success: true, status: 200, response: { items: [] } });
+              repositories.Item = { getPileSize: () => 4, isPileFull: p => p === 5, setDirty() {} };
+              localStorage.setItem('gx-bid-v1', JSON.stringify({ rating: 0, rarity: 0, quality: 'gold', amount: 400, maxMinutes: 5, maxCoins: 0, runMinutes: 0, sendTo: 'club', keepGoing: true, maxSearches: 14 }));
+            }""")
+            def bid_run():
+                bh.locator("button[data-a=start]").click()
+                for _ in range(600):
+                    if xp.evaluate("!!(window.__gxBid.state() && window.__gxBid.state().done)"): break
+                    xp.wait_for_timeout(100)
+                return xp.evaluate("window.__gxBid.state().log")
+            bh.locator(".fab").click()
+            assert bh.locator("input[data-f=keepGoing]").is_checked() and "No spend limit is set" in bh.locator(".card").inner_text()
+            klog = bid_run()
+            kb, ku, km = xp.evaluate("window.__bids.length"), xp.evaluate("window.__untargeted.length"), xp.evaluate("window.__moved")
+            assert kb > 4 and xp.evaluate("window.__maxHeld") <= 4 and km == [] and ku == kb, (kb, ku, km, klog)     # bid on past a full list; nothing "moved" to unassigned
+            assert "Reached your limit of 14 searches: all bids have finished" in klog[0] and any("left in Unassigned" in l for l in klog), klog
+            assert xp.evaluate("window.__watch.length") == 0
+            # A won card EA doesn't show in Unassigned is never taken off the targets
+            xp.evaluate("""() => { window.__watch = []; window.__untargeted = []; window.__bids = []; const obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              services.Item.requestUnassignedItems = () => obs({ success: true, status: 200, response: { items: [] } });
+              const s = JSON.parse(localStorage.getItem('gx-bid-v1')); s.maxSearches = 4; s.sendTo = 'unassigned'; localStorage.setItem('gx-bid-v1', JSON.stringify(s)); }""")
+            klog = bid_run()
+            left = xp.evaluate("window.__watch.map(i => i._auction.state)")
+            assert left and set(left) == {"won"} and any("doesn't show them in Unassigned" in l for l in klog), (left, klog)
+            xp.evaluate("() => { services.Item.searchTransferMarket = window.__oldSearch; services.Item.bid = window.__oldBid2; repositories.Item = { getPileSize: () => 4, isPileFull: () => false }; window.__watch = []; }")
+            bh.locator("button[data-a=close]").click()
+            print(f"ok  auto-bid, keep going: {kb} bids with 4 targets and a full transfer list; won cards left in Unassigned (only once EA shows them there) and their targets freed; ends tidied at the search limit")
             # Cycle mode, halfway bids: starts 200, max 400, so it bids 300; refused (someone bid 250 meanwhile), halfway
             # from 250 rounds to 300 again, so it goes a step above, 350; outbid at 350, halfway is 375 -> 400 (the least
             # EA accepts); outbid at 400 (past the max), it removes the card; targets having filled, it then stops.

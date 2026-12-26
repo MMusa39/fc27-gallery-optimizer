@@ -4830,7 +4830,7 @@ window.GallerySolver = (${solverSrc})(window);
 
   // ---------- settings ----------
   const KEY = "gx-bid-v1";
-  const defaults = { mode: "fixed", rating: 86, rarity: 0, quality: "any", amount: 7000, maxMinutes: 5, maxCoins: 0, runMinutes: 0, sendTo: "club" };
+  const defaults = { mode: "fixed", rating: 86, rarity: 0, quality: "any", amount: 7000, maxMinutes: 5, maxCoins: 0, runMinutes: 0, sendTo: "club", keepGoing: false, maxSearches: 400 };
   const REGULAR = 0; // FC 27 files every regular (non-special) card under rarity 0
   const ANY = -1;
   const tierOf = r => (r >= 75 ? "gold" : r >= 65 ? "silver" : "bronze");
@@ -5040,21 +5040,66 @@ window.GallerySolver = (${solverSrc})(window);
   // Won cards: to your club (duplicates to the transfer list), the transfer list, or unassigned; if a pile is
   // full, the next one. Returns any that couldn't be moved (they stay in your targets).
   async function sendWon(won, to) {
-    const P = PILE(), full = p => { try { return repositories.Item.isPileFull(p); } catch (_) { return false; } }; // eslint-disable-line no-undef
-    const order = { club: [P.CLUB, P.TRANSFER, P.PURCHASED], transfer: [P.TRANSFER, P.PURCHASED], unassigned: [P.PURCHASED] }[to] || [P.CLUB, P.TRANSFER, P.PURCHASED];
-    const name = p => (p === P.CLUB ? "your club" : p === P.TRANSFER ? "your transfer list" : "unassigned");
+    const P = PILE();
+    // EA only takes moves to the club, the transfer list and SBC storage; anything else it treats as "club".
+    // Unassigned isn't a move: a won card is already there, and also holds a target (see leaveInUnassigned).
+    const order = { club: [P.CLUB, P.TRANSFER], transfer: [P.TRANSFER], unassigned: [] }[to] || [P.CLUB, P.TRANSFER];
+    const name = p => (p === P.CLUB ? "your club" : "your transfer list");
     let left = won.slice();
     for (const pile of order) {
       if (!left.length) break;
-      const go = pile === P.CLUB ? left.filter(it => !is(it, "isDuplicate")) : left;
-      if (!go.length || (pile !== P.CLUB && full(pile))) continue;
+      let go = pile === P.CLUB ? left.filter(it => !is(it, "isDuplicate")) : left;
+      if (pile === P.TRANSFER) go = go.slice(0, await transferRoom());
+      if (!go.length) continue;
       await sleep(gap(900, 1900));
       const r = await observe(svc().Item.move(go, pile));
       if (r && r.success) { log(`Won ${go.length} card${go.length === 1 ? "" : "s"}: sent to ${name(pile)}.`); left = left.filter(it => !go.includes(it)); }
       else log(`Couldn't send won cards to ${name(pile)} (status ${errOf(r)}).`);
     }
-    if (left.length) log(`${left.length} won card${left.length === 1 ? "" : "s"} left in your targets (destinations full).`);
+    if (left.length) left = await leaveInUnassigned(left, to === "unassigned" ? "" : "no room elsewhere, so ");
     return left;
+  }
+  // Free places on the transfer list, read fresh (all of them when EA's app can't say).
+  async function transferRoom() {
+    const P = PILE();
+    try {
+      const t = svc().Item.requestTransferItems ? await observe(svc().Item.requestTransferItems()) : null;
+      if (repositories.Item.isPileFull(P.TRANSFER)) return 0; // eslint-disable-line no-undef
+      if (t && t.success) return Math.max(0, repositories.Item.getPileSize(P.TRANSFER) - itemsOf(t).length); // eslint-disable-line no-undef
+    } catch (_) {}
+    return Infinity;
+  }
+  async function unassignedIds() {
+    try { repositories.Item.setDirty(PILE().PURCHASED); } catch (_) {} // eslint-disable-line no-undef
+    const r = await observe(svc().Item.requestUnassignedItems());
+    return r && r.success ? new Set(itemsOf(r).map(i => String(i.id))) : null;
+  }
+  // Frees the targets of won cards by taking them off the target list; the cards stay in Unassigned. Only
+  // cards EA shows in Unassigned are touched, and the first time it tries a single card and looks again.
+  // Returns the cards still on targets.
+  async function leaveInUnassigned(cards, why) {
+    const keep = msg => { if (msg !== run.saidKeep) { run.saidKeep = msg; log(msg); } return true; };
+    if (run.noUnassigned) return cards;
+    try {
+      const ids = await unassignedIds();
+      const there = ids ? cards.filter(it => ids.has(String(it.id))) : [];
+      if (!there.length) { keep(`${cards.length} won card${cards.length === 1 ? " stays" : "s stay"} on your targets: ${ids ? "EA doesn't show them in Unassigned yet" : "couldn't read Unassigned"}.`); return cards; }
+      const done = new Set();
+      for (const batch of run.unassignedOk ? [there] : [there.slice(0, 1), there.slice(1)]) {
+        if (!batch.length) continue;
+        await sleep(gap(900, 1900));
+        const r = await observe(svc().Item.untarget(batch));
+        if (!(r && r.success)) { keep(`EA wouldn't take won cards off your targets (status ${errOf(r)}).`); break; }
+        batch.forEach(it => done.add(it));
+        if (!run.unassignedOk) {
+          const now = await unassignedIds();
+          if (!now || !now.has(String(batch[0].id))) { run.noUnassigned = true; log(`Couldn't confirm ${cardName(batch[0])} is still in Unassigned after taking it off your targets, so the other won cards stay where they are. Check your Unassigned.`); break; }
+          run.unassignedOk = true;
+        }
+      }
+      if (done.size) log(`Won ${done.size} card${done.size === 1 ? "" : "s"}: ${why}left in Unassigned, target${done.size === 1 ? "" : "s"} freed.`);
+      return cards.filter(it => !done.has(it));
+    } catch (e) { if (e && e.stop) throw e; keep("Couldn't free the targets of won cards: " + (e.message || e)); return cards; }
   }
 
   // ---------- the run ----------
@@ -5062,7 +5107,6 @@ window.GallerySolver = (${solverSrc})(window);
   const stop = msg => Object.assign(new Error(msg), { stop: true });
   const log = m => { if (!run) return; run.log.unshift(new Date().toLocaleTimeString() + "  " + m); run.log.length = Math.min(run.log.length, 80); draw(); };
   const CAPTCHA = 458, NO_COINS = 470, FULL = 473, DENIED = 461, NO_TRADE = 478;
-  const MAX_SEARCHES = 400;
   const CAP_MSG = s => `Reached your limit of ${fmt(s.maxCoins)} coins (won plus held in bids).`;
   const capped = (s, amt) => s.maxCoins > 0 && run.spent + run.held + (amt || run.amount) > s.maxCoins;
   // Places one bid. Returns true if it went through; throws to stop the run on EA trouble.
@@ -5173,7 +5217,11 @@ window.GallerySolver = (${solverSrc})(window);
     let page = 1, bid = false;
     while (!run.stopped && page <= 5) {
       await checkIfDue(s);
-      if (run.searches >= MAX_SEARCHES) throw stop(`Stopped after ${MAX_SEARCHES} searches to stay well under EA's limits. Start again later if you like.`);
+      if (s.maxSearches > 0 && run.searches >= s.maxSearches) {
+        if (!run.goOn) throw stop(`Stopped after ${s.maxSearches} searches. Start again later if you like.`);
+        if (!run.endWhy) { run.endWhy = `Reached your limit of ${s.maxSearches} searches`; run.until = 0; } // finish the live bids and tidy, then stop
+        return bid;
+      }
       await sleep(gap(2500, 4500));
       if (run.stopped) break;
       try { svc().Item.clearTransferMarketCache(); } catch (_) {}
@@ -5232,9 +5280,11 @@ window.GallerySolver = (${solverSrc})(window);
   async function start() {
     if (run && !run.done) return;
     const s = loadS();
-    const timed = s.runMinutes > 0;
-    run = { done: false, stopped: false, log: [], bids: 0, held: 0, spent: 0, won: 0, winning: 0, searches: 0, errors: 0, s, timed,
-      amount: validBid(s.amount), seen: new Set(), limit: targetsLimit(), have: 0, until: timed ? Date.now() + s.runMinutes * 60e3 : 0,
+    // timed: when targets fill, clear what has finished and carry on, until the time is up (or, with "Keep
+    // going" and no time set, until you press Stop).
+    const goOn = s.keepGoing && !(s.runMinutes > 0), timed = s.runMinutes > 0 || goOn;
+    run = { done: false, stopped: false, log: [], bids: 0, held: 0, spent: 0, won: 0, winning: 0, searches: 0, errors: 0, s, timed: timed && !goOn, goOn: timed,
+      amount: validBid(s.amount), seen: new Set(), limit: targetsLimit(), have: 0, until: goOn ? Infinity : timed ? Date.now() + s.runMinutes * 60e3 : 0,
       mine: new Set(), liveMine: 0, lastTidy: 0, lastCheck: 0, rebids: 0, wonIds: new Set(), lostIds: new Set(), lost: 0 };
     draw();
     try {
@@ -5261,7 +5311,7 @@ window.GallerySolver = (${solverSrc})(window);
         log(`Searching every ${what.replace(/ cards$/, "")} card on the market${s.rating ? ` and bidding only on ${s.rating}s` : ""}.`);
       } else throw stop(`No ${what} found.`);
       { const items = await readTargets(); count(items); run.have = items.length; }
-      log(`Transfer Targets: ${run.have} of ${run.limit}. ${s.mode === "cycle" ? `Bidding halfway between the current bid and your ${fmt(run.amount)} max (re-bidding when outbid, checked about every 15 s),` : `Bidding ${fmt(run.amount)}`} on ${what} ending within ${s.maxMinutes} min${timed ? `, for ${s.runMinutes} min` : ""}.`);
+      log(`Transfer Targets: ${run.have} of ${run.limit}. ${s.mode === "cycle" ? `Bidding halfway between the current bid and your ${fmt(run.amount)} max (re-bidding when outbid, checked about every 15 s),` : `Bidding ${fmt(run.amount)}`} on ${what} ending within ${s.maxMinutes} min${goOn ? ", until you press Stop" : timed ? `, for ${s.runMinutes} min` : ""}.`);
       while (!run.stopped) {
         if (run.have >= run.limit) run.filledOnce = true;
         const bidding = timed ? Date.now() < run.until : !run.filledOnce; // without "Run for": no new cards once targets have filled
@@ -5286,10 +5336,11 @@ window.GallerySolver = (${solverSrc})(window);
         // (clear expired cards, send wins on) and carry on bidding into the space; if nothing has finished yet,
         // look again in 15-20 s.
         if (bidding && capped(s) && !run.saidCap) { run.saidCap = true; log(CAP_MSG(s) + " No new bids; still tidying."); }
-        if (!bidding && !run.liveMine && Date.now() - run.lastTidy < 2000) throw stop(`Time's up: all bids have finished and your targets are tidied. Won ${run.won} of ${run.bids}.`);
+        if (goOn && bidding && capped(s) && !run.liveMine && Date.now() - run.lastTidy < 2000) throw stop(`${CAP_MSG(s)} All bids have finished and your targets are tidied. Won ${run.won} of ${run.bids}.`);
+        if (!bidding && !run.liveMine && Date.now() - run.lastTidy < 2000) throw stop(`${run.endWhy || "Time's up"}: all bids have finished and your targets are tidied. Won ${run.won} of ${run.bids}.`);
         if (cycling() && Date.now() - run.lastCheck > 13000) await recheck(s);
         if (run.nothingFreed) {
-          if (!run.saidWait) { run.saidWait = true; log(!bidding ? `Time's up: no new bids. Following your ${run.liveMine} live bid${run.liveMine === 1 ? "" : "s"} until they finish.` : `Targets full (${run.have}/${run.limit}) and nothing has finished yet; checking again shortly.`); }
+          if (!run.saidWait) { run.saidWait = true; log(!bidding ? `${run.endWhy || "Time's up"}: no new bids. Following your ${run.liveMine} live bid${run.liveMine === 1 ? "" : "s"} until they finish.` : `Targets full (${run.have}/${run.limit}) and nothing has finished yet; checking again shortly.`); }
           await sleep(gap(15000, 20000));
           if (run.stopped) break;
         }
@@ -5365,10 +5416,10 @@ window.GallerySolver = (${solverSrc})(window);
         return;
       }
       if (!t.dataset.f) return;
-      s[t.dataset.f] = t.tagName === "SELECT" ? t.value : Number(t.value);
+      s[t.dataset.f] = t.type === "checkbox" ? t.checked : t.tagName === "SELECT" ? t.value : Number(t.value);
       if (t.dataset.f === "rating") { s.ratingSet = true; s.rating = Number(t.value) || 0; }
       saveS(s);
-      if (t.dataset.f === "mode") draw();
+      if (t.dataset.f === "mode" || t.dataset.f === "runMinutes" || t.dataset.f === "keepGoing") draw();
     });
   }
   function showFab(on) { ensure(); fab.hidden = !on; }
@@ -5382,7 +5433,7 @@ window.GallerySolver = (${solverSrc})(window);
     if (wrap.hidden) return;
     const s = loadS(), sel = (k, v, label) => `<option value="${v}" ${s[k] === v ? "selected" : ""}>${label}</option>`;
     wrap.innerHTML = `<div class="card">
-      <div class="row"><div><h2>Auto-bid</h2><div class="mut small">Fixed amount: bids your amount on cards ending soonest until your Transfer Targets are full. Cycle up to max: bids halfway between the current bid and your max, and about every 15 s does the same again on any it's been outbid on, up to your max (cards past it come out of your targets). With "Run for", when targets are full it waits for auctions to finish, clears the expired cards, sends won cards on, and carries on bidding until the time is up. It never uses Buy Now. Bids hold your coins until you're outbid.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
+      <div class="row"><div><h2>Auto-bid</h2><div class="mut small">Fixed amount: bids your amount on cards ending soonest until your Transfer Targets are full. Cycle up to max: bids halfway between the current bid and your max, and about every 15 s does the same again on any it's been outbid on, up to your max (cards past it come out of your targets). With "Keep going" (always on with "Run for"), when targets are full it waits for auctions to finish, clears the expired cards, sends won cards on, and carries on bidding until the time is up or you press Stop. It never uses Buy Now. Bids hold your coins until you're outbid.</div></div><span class="sp"></span><button class="btn" data-a="close">Close</button></div>
       <div class="f">
         <label>Style <select data-f="mode" ${going ? "disabled" : ""}><option value="fixed" ${s.mode === "fixed" ? "selected" : ""}>Fixed amount</option><option value="cycle" ${s.mode === "cycle" ? "selected" : ""}>Cycle up to max</option></select></label>
         <label style="grid-column:span 2">Player <input type="text" class="pl" list="gx-bid-pl" value="${esc(s.playerId ? labelOf({ name: s.playerName, r: s.playerRating }) : "")}" placeholder="any (type a name)" style="width:220px" ${going ? "disabled" : ""}><datalist id="gx-bid-pl"></datalist>${s.playerId && !going ? `<button class="btn" data-a="clearpl" style="padding:3px 8px">\u2715</button>` : ""}</label>
@@ -5392,10 +5443,12 @@ window.GallerySolver = (${solverSrc})(window);
         <label>${s.mode === "cycle" ? "Max bid" : "Bid"} <input type="number" data-f="amount" value="${s.amount}" min="150" step="50" ${going ? "disabled" : ""}> coins</label>
         <label>Ending within <input type="number" data-f="maxMinutes" value="${s.maxMinutes}" min="1" max="60" ${going ? "disabled" : ""}> min</label>
         <label>Spend limit <input type="number" data-f="maxCoins" value="${s.maxCoins}" min="0" step="1000" ${going ? "disabled" : ""}> coins (0 = none)</label>
-        <label>Run for <input type="number" data-f="runMinutes" value="${s.runMinutes}" min="0" max="240" ${going ? "disabled" : ""}> min (0 = until targets are full)</label>
-        <label>Send won cards to <select data-f="sendTo" ${going ? "disabled" : ""}>${sel("sendTo", "club", "Club (duplicates: transfer list)")}${sel("sendTo", "transfer", "Transfer list")}${sel("sendTo", "unassigned", "Unassigned")}</select></label>
+        <label>Run for <input type="number" data-f="runMinutes" value="${s.runMinutes}" min="0" max="240" ${going ? "disabled" : ""}> min (0 = no time limit)</label>
+        <label title="Clears finished auctions from your targets, sends won cards on, and bids into the space"><input type="checkbox" data-f="keepGoing" ${s.keepGoing || s.runMinutes > 0 ? "checked" : ""} ${going || s.runMinutes > 0 ? "disabled" : ""} style="width:auto"> Keep going when targets are full</label>
+        <label>Stop after <input type="number" data-f="maxSearches" value="${s.maxSearches}" min="0" step="50" ${going ? "disabled" : ""}> searches (0 = no limit)</label>
+        <label>Send won cards to <select data-f="sendTo" ${going ? "disabled" : ""}>${sel("sendTo", "club", "Club (duplicates: transfer list, then unassigned)")}${sel("sendTo", "transfer", "Transfer list (then unassigned)")}${sel("sendTo", "unassigned", "Unassigned")}</select></label>
       </div>
-      <div class="note">EA doesn't allow automated trading and watches for it: expect a captcha or a temporary transfer-market ban if it's used a lot. It paces itself (2\u20134 s between searches, 1\u20132 s between bids), stops at the first captcha or error, and stops after ${MAX_SEARCHES} searches.</div>
+      <div class="note">EA doesn't allow automated trading and watches for it: expect a captcha or a temporary transfer-market ban if it's used a lot. It paces itself (2\u20134 s between searches, 1\u20132 s between bids), stops at the first captcha or error, and stops at your search limit.${s.keepGoing && !(s.runMinutes > 0) && !(s.maxCoins > 0) ? " No spend limit is set, so with Keep going it can use all your coins." : ""}</div>
       ${run ? `<div class="stats"><div><span class="mut small">Cards bid on</span><b>${run.bids}</b></div>${run.s.mode === "cycle" ? `<div><span class="mut small">Re-bids</span><b>${run.rebids || 0}</b></div>` : ""}<div><span class="mut small">Winning now</span><b>${run.winning || 0}</b></div><div><span class="mut small">Won</span><b>${run.won || 0}</b></div><div><span class="mut small">Lost</span><b>${run.lost || 0}</b></div><div><span class="mut small">Spent on wins</span><b>${fmt(run.spent || 0)}</b></div><div><span class="mut small">Held in bids</span><b>${fmt(run.held)}</b></div><div><span class="mut small">Searches</span><b>${run.searches}</b></div>${run.timed && !run.done ? `<div><span class="mut small">Time left</span><b>${Math.max(0, Math.ceil((run.until - Date.now()) / 60e3))} min</b></div>` : ""}</div>` : ""}
       ${(() => { const t = allTime(); return t.won || t.lost ? `<div class="mut small" style="margin-top:8px">All runs in this browser: won <b>${t.won}</b>, lost ${t.lost}, spent ${fmt(t.spent)} coins on wins (average ${fmt(t.won ? t.spent / t.won : 0)}). <button class="x" data-a="resettally">reset</button></div>` : ""; })()}
       <div class="row" style="margin-top:14px"><span class="mut small">${going ? "Running: you can leave this panel open or closed; press Stop any time." : ""}</span><span class="sp"></span>
