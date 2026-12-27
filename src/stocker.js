@@ -322,6 +322,51 @@
     try { refreshFabs(); } catch (_) {}
   }
 
+  // ---------- Unassigned to the transfer list ----------
+  // Sends the first tradeable players in Unassigned to the transfer list, as many as it has room for: the
+  // regular ones first, then duplicates, as the screen shows them. Untradeables can't go there.
+  let unBusy = false;
+  function notify(msg, bad) {
+    try { const T = window.UINotificationType || {}; svc().Notification.queue([msg, bad ? T.NEGATIVE : T.NEUTRAL]); } catch (_) {}
+  }
+  async function sendUnassigned() {
+    if (unBusy) return;
+    unBusy = true;
+    const say = t => { unFab.textContent = t; };
+    unFab.disabled = true; say("SENDING\u2026");
+    let msg = "", bad = false;
+    try {
+      const P = PILE();
+      try { repositories.Item.setDirty(P.PURCHASED); } catch (_) {} // eslint-disable-line no-undef
+      const u = await observe(svc().Item.requestUnassignedItems());
+      if (!u || !u.success) throw new Error(`EA didn't return your unassigned items (status ${errOf(u)})`);
+      const all = itemsOf(u).filter(it => is(it, "isPlayer")), can = all.filter(it => is(it, "isTradeable") && !is(it, "isLimitedUse"));
+      const list = [...can.filter(it => !is(it, "isDuplicate")), ...can.filter(it => is(it, "isDuplicate"))];
+      if (!list.length) { msg = all.length ? "None of your unassigned players are tradeable, so they can't go to the transfer list." : "No players in Unassigned."; bad = true; }
+      else {
+        const t = await observe(svc().Item.requestTransferItems());
+        if (!t || !t.success) throw new Error(`EA didn't return your transfer list (status ${errOf(t)})`);
+        const size = repositories.Item.getPileSize(P.TRANSFER), used = itemsOf(t).length, room = Math.max(0, size - used); // eslint-disable-line no-undef
+        const go = list.slice(0, room);
+        if (!go.length) { msg = `Your transfer list is full (${used} of ${size}).`; bad = true; }
+        else {
+          await sleep(gap(400, 800));
+          const r = await observe(svc().Item.move(go, P.TRANSFER));
+          if (!r || !r.success) throw new Error(errOf(r) === 473 ? "EA says your transfer list is full" : `EA refused the move (status ${errOf(r)})`);
+          const ids = r.data && Array.isArray(r.data.itemIds) ? new Set(r.data.itemIds.map(String)) : null; // the cards that really moved
+          const n = ids ? go.filter(it => ids.has(String(it.id))).length : go.length, left = list.length - n;
+          bad = n < go.length;
+          msg = `Sent ${n} player${n === 1 ? "" : "s"} to your transfer list (${used + n} of ${size}).` + (bad ? ` EA didn't move ${go.length - n}.` : "") + (left && !bad ? ` ${left} more didn't fit.` : "");
+        }
+      }
+    } catch (e) { msg = "Couldn't send them: " + (e.message || e) + "."; bad = true; }
+    notify(msg, bad);
+    say(msg);
+    for (const c of live.un) { try { if (typeof c.getUnassignedItems === "function") c.getUnassignedItems(); } catch (_) {} } // EA's own refresh of the screen
+    unBusy = false;
+    setTimeout(() => { if (unBusy) return; unFab.disabled = false; say("SEND TO TRANSFER LIST"); refreshFabs(); }, window.__gxStockGapMs != null ? 1500 : 5000);
+  }
+
   // ---------- bulk list from the transfer list ----------
   // Pick ratings among the cards sitting on your transfer list (not listed now, not sold), set a Buy Now for
   // each, review the cards, and list them all. The start price is one step under the Buy Now, as FUTNEXT does.
@@ -510,7 +555,7 @@
 
   // ---------- screens ----------
   // The STOCK CLUB button on the Transfers hub, market search and watch list; SWAP UNTRADEABLES and BULK LIST on the transfer list.
-  const live = { stock: new Set(), swap: new Set() };
+  const live = { stock: new Set(), swap: new Set(), un: new Set() };
   function refreshFabs() {
     ensure();
     const stockBusy = run && !run.done, swapBusy = sw && sw.phase === "running";
@@ -518,8 +563,9 @@
     const listBusy = bl && bl.phase === "running";
     swFab.hidden = !(live.swap.size || swapBusy);
     blFab.hidden = !(live.swap.size || listBusy);
+    unFab.hidden = !(live.un.size || unBusy);
     blFab.style.bottom = fab.hidden ? "124px" : "176px";
-    if (!live.stock.size && !live.swap.size && !stockBusy && !swapBusy && !listBusy) closePanel();
+    if (!live.stock.size && !live.swap.size && !live.un.size && !stockBusy && !swapBusy && !listBusy) closePanel();
   }
   function hook(name, kind) {
     const C = window[name];
@@ -533,18 +579,20 @@
     return true;
   }
   const SCREENS = [["UTTransfersHubViewController", "stock"], ["UTMarketSearchFiltersViewController", "stock"], ["UTWatchListViewController", "stock"],
-    ["UTTransferListViewController", "swap"], ["UTTransferListSplitViewController", "swap"]];
+    ["UTTransferListViewController", "swap"], ["UTTransferListSplitViewController", "swap"],
+    ["UTUnassignedItemsViewController", "un"], ["UTUnassignedItemsSplitViewController", "un"]];
   let tries = 0;
   const timer = setInterval(() => { if (SCREENS.map(([n, k]) => hook(n, k)).every(Boolean) || ++tries > 300) clearInterval(timer); }, 1000);
 
   // ---------- panel ----------
-  let host = null, root = null, fab = null, swFab = null, blFab = null, view = "stock";
+  let host = null, root = null, fab = null, swFab = null, blFab = null, unFab = null, view = "stock";
   const CSS = `
     :host{all:initial} [hidden]{display:none!important}
-    .fab,.swfab,.blfab{position:fixed;right:18px;bottom:124px;z-index:2147483000;background:#7c5cff;color:#fff;border:0;border-radius:24px;padding:11px 18px;font:800 13px/1 system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer}
+    .fab,.swfab,.blfab,.unfab{position:fixed;right:18px;bottom:124px;z-index:2147483000;background:#7c5cff;color:#fff;border:0;border-radius:24px;padding:11px 18px;font:800 13px/1 system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer}
     .fab.on{background:#22e3c3;color:#04201b}
     .swfab{background:#1d6ff2;bottom:72px}
     .blfab{background:#0f9d6b}
+    .unfab{background:#1d6ff2;bottom:72px}.unfab:disabled{opacity:.75}
     .bump{display:inline-flex;gap:8px;align-items:center;background:#101d31;border:1px solid #1f3049;border-radius:10px;padding:5px 6px}
     .bump .btn{min-width:38px;font-size:16px;line-height:1;touch-action:manipulation}
     .under{color:#ffb454;font-weight:700}
@@ -569,9 +617,11 @@
     host.id = "gx-stock-host";
     document.documentElement.appendChild(host);
     root = host.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${CSS}</style><button class="fab" hidden>STOCK CLUB</button><button class="swfab" hidden>SWAP UNTRADEABLES</button><button class="blfab" hidden>BULK LIST</button><div class="wrap" hidden></div>`;
+    root.innerHTML = `<style>${CSS}</style><button class="fab" hidden>STOCK CLUB</button><button class="swfab" hidden>SWAP UNTRADEABLES</button><button class="blfab" hidden>BULK LIST</button><button class="unfab" hidden>SEND TO TRANSFER LIST</button><div class="wrap" hidden></div>`;
     fab = root.querySelector(".fab");
     swFab = root.querySelector(".swfab");
+    unFab = root.querySelector(".unfab");
+    unFab.addEventListener("click", () => sendUnassigned());
     blFab = root.querySelector(".blfab");
     blFab.addEventListener("click", () => { view = "bulk"; root.querySelector(".wrap").hidden = false; if (bl && (bl.phase === "running" || bl.phase === "finding")) draw(); else findBulk(); });
     fab.addEventListener("click", () => { view = "stock"; if (!run || run.done) { fnP = new Map(); fnAsked = new Set(); fnOff = false; } root.querySelector(".wrap").hidden = false; draw(); });

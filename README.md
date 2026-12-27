@@ -171,6 +171,10 @@ The **STOCK CLUB** button appears on the Transfers screens. Add players by name 
 
 **BULK LIST** (the green button on the Transfer List screen) shows the ratings of the cards waiting on your transfer list (not listed now, not sold). Tick ratings, set a Buy Now for each and a duration, then **Review**: it shows every card with its FUTNEXT price (orange when it's higher than your Buy Now; needs the FUTNEXT enhancer in the same browser) and your price, and ✕ leaves one out. **Yes, list N** lists them 1–2 s apart, with the start price one step under the Buy Now. Special cards are left out unless you tick **Include special cards**. A card whose price is outside EA's range for it is skipped, and the run stops on a captcha or other EA stop code, or after 3 refusals in a row.
 
+## Send Unassigned to the transfer list
+
+**SEND TO TRANSFER LIST** (the blue button on the Unassigned screen) sends the first tradeable players there to your transfer list, as many as it has room for: regular ones first, then duplicates. It says how many EA moved and how many didn't fit. Untradeables can't go to the transfer list.
+
 ## Keeping the repo private
 
 The extension and the phone userscript can load everything from a private repo with a read-only token:

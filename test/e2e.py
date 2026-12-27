@@ -1563,6 +1563,38 @@ with sync_playwright() as p:
             sh.locator("text=Done: swapped 1 of 1").wait_for(timeout=10000)
             assert xp.evaluate("window.__sw.moves") == [[[71], 7, False]], xp.evaluate("window.__sw.moves")  # EA's own Swap call: move(card, CLUB), no third argument
             sh.locator("button[data-a=close]").click()
+            # Unassigned: send the first players that fit to the transfer list
+            xp.evaluate("""() => {
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              function U() {} U.prototype = Object.create(Object.getPrototypeOf(UTTransferListSplitViewController.prototype)); U.prototype.constructor = U;
+              U.prototype.viewDidAppear = function viewDidAppear() { this.superclass(); window.__uv = 1; };
+              U.prototype.getUnassignedItems = () => { window.__uref = (window.__uref || 0) + 1; };
+              window.UTUnassignedItemsViewController = U;
+              function U2() {} U2.prototype = Object.create(U.prototype); U2.prototype.constructor = U2; window.UTUnassignedItemsSplitViewController = U2;
+              const c = (id, tr, dup, player = true) => ({ id, isPlayer: () => player, isTradeable: () => tr, isDuplicate: () => dup });
+              window.__un = [c(1, true, true), c(2, true, false), c(3, false, false), c(4, true, false), c(5, true, false, false), c(6, true, true), c(7, true, false)];
+              window.__tl = 96; window.__umv = []; window.__skip = 0; window.__keepU = [S.Item.requestUnassignedItems, S.Item.requestTransferItems, S.Item.move, repositories.Item];
+              S.Item.requestUnassignedItems = () => obs({ success: true, status: 200, response: { items: window.__un } });
+              S.Item.requestTransferItems = () => obs({ success: true, status: 200, response: { items: Array.from({ length: window.__tl }, (_, i) => ({ id: 1000 + i })) } });
+              S.Item.move = (items, pile) => { window.__umv.push([items.map(i => i.id), pile]); const ok = items.slice(window.__skip); window.__tl += ok.length; window.__un = window.__un.filter(i => !ok.includes(i)); return obs({ success: true, status: 200, data: { itemIds: ok.map(i => i.id) } }); };
+              repositories.Item = { getPileSize: () => 100, isPileFull: () => false, setDirty() {} };
+            }""")
+            xp.wait_for_timeout(1500)
+            assert not sh.locator(".unfab").is_visible()
+            xp.evaluate("() => { window.__uc = new UTUnassignedItemsViewController(); window.__uc.viewDidAppear(); }")
+            un = sh.locator(".unfab"); un.wait_for(state="visible", timeout=5000)
+            assert xp.evaluate("window.__uv") == 1                                               # EA's own code (superclass included) still runs
+            un.click(); sh.locator(".unfab", has_text="Sent 4 players").wait_for(timeout=5000)
+            assert xp.evaluate("window.__umv") == [[[2, 4, 7, 1], 5]] and "100 of 100" in un.inner_text() and "1 more didn't fit" in un.inner_text(), (xp.evaluate("window.__umv"), un.inner_text())
+            assert xp.evaluate("window.__uref") == 1                                             # EA's screen is refreshed
+            sh.locator(".unfab", has_text="SEND TO TRANSFER LIST").wait_for(timeout=5000)
+            un.click(); sh.locator(".unfab", has_text="full (100 of 100)").wait_for(timeout=5000)
+            xp.evaluate("() => { window.__tl = 50; window.__skip = 1; }"); sh.locator(".unfab", has_text="SEND TO TRANSFER LIST").wait_for(timeout=5000)
+            un.click(); sh.locator(".unfab", has_text="EA didn't move 1").wait_for(timeout=5000)  # never claims cards EA didn't move
+            assert "Sent 0 players" in un.inner_text()
+            xp.evaluate("() => { window.__uc.viewWillDisappear(); const [a, b, c, d] = window.__keepU; services.Item.requestUnassignedItems = a; services.Item.requestTransferItems = b; services.Item.move = c; repositories.Item = d; window.__baseLeft = 0; }")
+            un.wait_for(state="hidden", timeout=5000)
+            print("ok  unassigned: the button shows on that screen only and sends the first tradeable players that fit to the transfer list (duplicates last), counting only the ones EA moved")
             # Bulk list: pick ratings, a price for each, review, list
             xp.evaluate("""() => {
               const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
