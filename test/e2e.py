@@ -1009,6 +1009,25 @@ with sync_playwright() as p:
             xp.evaluate("window.__setF({ maxRating: 83 })"); solved()
             ch = xp.evaluate("(() => { const r = window.__gxSbcState().result; return r.ok ? r.squad.filter(q => q.card.rareflag > 1).map(q => q.card.rareflag) : r.reason; })()")
             assert ch == [3], ch
+            # Two caps: the other cards stay at or under 80, the required TOTW may go up to 82 (lowest rated first, only one)
+            capf = lambda js: xp.evaluate("window.__setF(" + js + ")")
+            capf("{ mode: 'repeat', maxRating: 80, specials: false }")
+            xp.evaluate("() => { window.__ch.eligibilityRequirements[2].kvPairs._collection[19] = [79]; }")
+            sb.locator("button[data-a=close]").click(); fab.click()
+            sb.locator("input[data-f=reqMax]").fill("82"); sb.locator("input[data-f=reqMax]").dispatch_event("change")
+            two = "((sq) => [sq.filter(q => q.card.rareflag > 1).map(q => q.card.id), Math.max(...sq.filter(q => q.card.rareflag <= 1).map(q => q.card.rating))])"
+            for sp_on in ("false", "true"):                       # with special cards off or on
+                capf("{ mode: 'repeat', specials: " + sp_on + " }"); solved()
+                rr = xp.evaluate("window.__gxSbcState().rep.rounds.filter(r => !r.failed).map(r => " + two + "(r.squad))")
+                tot = [[i for i in ids if i in ("101", "102", "103")] for ids, _ in rr]
+                assert tot == [["101"], ["102"]] and all(hi <= 80 for _, hi in rr), rr
+            assert "needs 1 and you have 0 left" in xp.evaluate("window.__gxSbcState().rep.stop")
+            capf("{ mode: 'cheap', specials: false }"); solved()
+            r1 = xp.evaluate("(() => { const r = window.__gxSbcState().result; return r.ok ? " + two + "(r.squad) : r.reason; })()")
+            assert r1[0] == ["101"] and r1[1] <= 80, r1
+            capf("{ reqMax: 0 }"); solved()                       # blank: same maximum, and the message says what to do
+            assert "Required special cards up to" in xp.evaluate("window.__gxSbcState().result.reason")
+            capf("{ maxRating: 83 }"); xp.evaluate("() => { window.__ch.eligibilityRequirements[2].kvPairs._collection[19] = [80]; }")
             # Allow TOTWs and no other special: more than the one required may be used, the FUT Champions card never
             sb.locator("select[data-spadd]").select_option("3")
             assert xp.evaluate("JSON.parse(localStorage.getItem('gx-sbc-filters-v1')).spTypes") == [3]
@@ -1019,7 +1038,7 @@ with sync_playwright() as p:
             assert xp.evaluate("JSON.parse(localStorage.getItem('gx-sbc-filters-v1')).spTypes") == []
             xp.evaluate("window.__setF({ mode: 'cheap', rbSort: 'asc', specials: true, buyIfNeeded: true })")
             sb.locator("button[data-a=close]").click()
-            print("ok  SBC rule for a special card (min. 1 TOTW): Repeat puts one in each round and stops when they run out; with special cards off, both modes still use just the one required; when a filter hides them it says which; one type (TOTW) can be allowed without the others; every card shows its FUTNEXT price")
+            print("ok  SBC rule for a special card (min. 1 TOTW): Repeat puts one in each round and stops when they run out; with special cards off, both modes still use just the one required; when a filter hides them it says which; one type (TOTW) can be allowed without the others; a separate cap lets just the required one go above the maximum; every card shows its FUTNEXT price")
             print(f"ok  SBC repeat (squad builder): gold up to 83, low to high, storage first: {n_good} rounds, each at squad rating 77+, no card or player twice; never-use cards (ticked in the club browser, or from a solution) are left out of every round, and each FC account has its own list; excluding a card plans again without it; EA's repeat limit caps the rounds; placing round 1 fills the squad without submitting; Submit rounds asks first, then places, checks and submits each round (the planned cards, to the right set) and refuses a round EA's check fails")
             # Auto-bid on a simulated market: bids exactly the amount, only on fitting cards, stops when targets are full.
             assert not xp.evaluate("window.__bought")  # nothing above ever bid

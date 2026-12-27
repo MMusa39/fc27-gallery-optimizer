@@ -3844,26 +3844,33 @@ window.GallerySolver = (${solverSrc})(window);
   // priced: the likely-cheap cards for each rating and slot position, and cards that meet a rule.
   // ---------- rules that need particular cards (a TOTW, a league, ...) ----------
   const needsCards = q => q.type === "count" && q.op !== "<=" && q.value > 0;
-  // With "Allow special cards" off, an SBC that demands a special card (min. 1 TOTW) still gets exactly that
-  // many: returns the special cards that rule allows, and how many in total.
+  // Special cards an SBC demands (min. 1 TOTW) may come from outside the normal filters: ones you haven't
+  // allowed, and ones above your maximum rating up to the separate cap for required cards (f.reqMax, blank =
+  // the same maximum). Only as many as the rule needs; those under the normal maximum go first, then the
+  // lowest rated. Returns those cards, how many a single squad may use, and the rules.
+  const reqCap = f => Math.max(f.maxRating, Number(f.reqMax) || 0);
+  const outside = (c, f) => !spOk(c, f) || c.rating > f.maxRating;
   function requiredSpecials(all, cards, reqs, f) {
-    if (f.specials) return { cards: [], n: 0 };
-    const rules = reqs.filter(q => needsCards(q) && q.rarity && !cards.some(q.match));
-    const extra = rules.length ? applyFilters(all, Object.assign({}, f, { specials: true })).filter(c => !spOk(c, f) && rules.some(q => q.match(c))) : [];
-    return { cards: extra, n: extra.length ? rules.reduce((t, q) => t + q.value, 0) : 0 };
+    const usable = q => new Set(cards.filter(q.match).map(c => c.playerId)).size;
+    const rules = reqs.filter(q => needsCards(q) && q.rarity && !cards.some(c => c.rareflag <= 1 && q.match(c)));
+    const have = new Set(cards.map(c => c.id));
+    const extra = rules.length ? applyFilters(all, Object.assign({}, f, { specials: true, maxRating: reqCap(f) })).filter(c => c.rareflag > 1 && !have.has(c.id) && rules.some(q => q.match(c))) : [];
+    extra.sort((a, b) => (a.rating > f.maxRating ? 1 : 0) - (b.rating > f.maxRating ? 1 : 0) || a.rating - b.rating);
+    const open = !f.specials || reqCap(f) > f.maxRating;
+    return { cards: extra, rules, n: open ? rules.reduce((t, q) => t + Math.max(0, q.value - usable(q)), 0) : 0 };
   }
   // Why a rule can't be met: which of your matching cards each filter is keeping out.
   function whyMissing(all, leftOut, usable, reqs, f) {
     const prot = loadP(), ok = new Set(usable.map(c => c.id)), notes = [];
-    const why = c => prot[c.definitionId] ? "on your never-use list" : f.excluded.includes(c.id) ? "excluded" : c.rating > f.maxRating ? `rated above your maximum of ${f.maxRating}` : c.rating < f.minRating ? `rated below your minimum of ${f.minRating}`
+    const why = (c, q) => prot[c.definitionId] ? "on your never-use list" : f.excluded.includes(c.id) ? "excluded" : c.rating > (q.rarity && c.rareflag > 1 ? reqCap(f) : f.maxRating) ? (q.rarity && c.rareflag > 1 && f.reqMax > f.maxRating ? `rated above your cap of ${f.reqMax} for required cards` : `rated above your maximum of ${f.maxRating}`) : c.rating < f.minRating ? `rated below your minimum of ${f.minRating}`
       : f.untradeableOnly && c.tradeable ? "tradeable (you're using untradeables only)" : !f.quality.includes(tierOf(c)) ? "a quality you've unticked" : !spOk(c, f) ? "special cards you haven't allowed" : "";
     for (const q of reqs.filter(needsCards)) {
       const have = new Set(all.filter(c => ok.has(c.id) && q.match(c)).map(c => c.playerId)).size;
       if (have >= q.value) continue;
       const by = new Map();
-      for (const x of [...all.filter(c => !ok.has(c.id)).map(c => ({ c, why: why(c) })), ...leftOut]) if (x.why && q.match(x.c)) by.set(x.why, (by.get(x.why) || 0) + 1);
+      for (const x of [...all.filter(c => !ok.has(c.id)).map(c => ({ c, why: why(c, q) })), ...leftOut]) if (x.why && q.match(x.c)) by.set(x.why, (by.get(x.why) || 0) + 1);
       notes.push(`\u201c${q.label || "A requirement"}\u201d needs ${q.value} and ${have ? `only ${have} can be used` : "none can be used"}. ` + (by.size
-        ? `You also have ${[...by].map(([w, n]) => `${n} ${w}`).join(", ")}.`
+        ? `You also have ${[...by].map(([w, n]) => `${n} ${w}`).join(", ")}.${q.rarity && [...by.keys()].some(w => w.startsWith("rated above")) ? ` To use one without raising the maximum for the other cards, set \u201cRequired special cards up to\u201d.` : ""}`
         : `No ${have ? "other " : ""}matching card was found in your club${f.storage ? " or SBC storage" : " (SBC storage isn't included)"}.`));
     }
     return notes.join(" ");
@@ -3985,7 +3992,7 @@ window.GallerySolver = (${solverSrc})(window);
 
   // ---------- panel ----------
   const KEY = "gx-sbc-filters-v1";
-  const defaults = { minRating: 40, maxRating: 99, untradeableOnly: false, quality: [1, 2, 3], specials: true, spTypes: [], excludeActive: true, storage: true, excluded: [], seconds: 8, buyIfNeeded: true, buyAlways: false, liveCheck: true,
+  const defaults = { minRating: 40, maxRating: 99, untradeableOnly: false, quality: [1, 2, 3], specials: true, spTypes: [], excludeActive: true, storage: true, excluded: [], reqMax: 0, seconds: 8, buyIfNeeded: true, buyAlways: false, liveCheck: true,
     mode: "cheap", rbIgnorePos: true, rbSort: "asc", rbStorageFirst: true, rbMaxRounds: 20 };
   const loadF = () => { try { return Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (_) { return Object.assign({}, defaults); } };
   const saveF = f => { try { localStorage.setItem(KEY, JSON.stringify(f)); } catch (_) {} };
@@ -4206,6 +4213,7 @@ window.GallerySolver = (${solverSrc})(window);
         <label><input type="checkbox" data-f="rbStorageFirst" ${f.rbStorageFirst ? "checked" : ""}> Prioritize SBC storage</label>
         <label>Up to <input type="number" data-f="rbMaxRounds" value="${f.rbMaxRounds}" min="1" max="100"> rounds</label>` : ""}
         <label>Rating <input type="number" data-f="minRating" value="${f.minRating}" min="40" max="99"> to <input type="number" data-f="maxRating" value="${f.maxRating}" min="40" max="99"></label>
+        ${wi ? "" : `<label title="For special cards the SBC demands, like a TOTW. Uses only as many as it needs, the lowest rated first. Blank: same maximum as the other cards.">Required special cards up to <input type="number" data-f="reqMax" value="${f.reqMax || ""}" min="40" max="99" placeholder="same"></label>`}
         <label><input type="checkbox" data-f="untradeableOnly" ${f.untradeableOnly ? "checked" : ""}> Only my untradeables (buys still suggested)</label>
         <label><input type="checkbox" data-q="1" ${q(1)}> Bronze <input type="checkbox" data-q="2" ${q(2)}> Silver <input type="checkbox" data-q="3" ${q(3)}> Gold</label>
         <label title="Off: only the special cards an SBC requires, and the types you allow here"><input type="checkbox" data-f="specials" ${f.specials ? "checked" : ""}> Allow all special cards</label>
@@ -4492,8 +4500,8 @@ window.GallerySolver = (${solverSrc})(window);
       let cards = applyFilters(all, f), fBuy = f;
       const must = requiredSpecials(all, cards, reqs, f);
       if (must.n) {
-        cards = cards.concat(must.cards); fBuy = Object.assign({}, f, { specials: true });
-        reqs.push({ type: "count", op: "<=", value: must.n, match: c => !spOk(c, f), label: `At most ${must.n} other special` });
+        cards = cards.concat(must.cards); fBuy = Object.assign({}, f, { specials: true, maxRating: reqCap(f) });
+        reqs.push({ type: "count", op: "<=", value: must.n, match: c => outside(c, f), label: `At most ${must.n} card${must.n === 1 ? "" : "s"} outside your filters` });
       }
       const priced = await priceCards(cards, say);
       say(`Searching ${cards.length} cards…`);
@@ -4505,11 +4513,19 @@ window.GallerySolver = (${solverSrc})(window);
       });
       const canBuy = true; // "Untradeable only" is about your own cards; suggestions to buy are still allowed
       let pool = cards;
-      let r = f.buyAlways && canBuy ? { ok: false } : await run(pool);
+      let r = f.buyAlways && canBuy ? { ok: false } : null;
+      if (!r) {
+        // Required cards from outside the filters: first with only the lowest rated, then, if no squad works, any of them.
+        const low = new Set(), who = new Set();
+        for (const c of must.n ? must.cards : []) if (who.size < must.n && !who.has(c.playerId)) { who.add(c.playerId); low.add(c.id); }
+        if (low.size < must.cards.length && must.n) r = await run(cards.filter(c => low.has(c.id) || !outside(c, f)));
+        if (!r || !r.ok) r = await run(pool);
+      }
       let marketNote = "";
       if (!r.ok && canBuy && (f.buyIfNeeded || f.buyAlways)) {
         say(f.buyAlways ? "Looking at market prices…" : "Your club can't complete this. Looking for cards to buy…");
         const m = await marketPool(fBuy, cards, reqs, slots, say);
+        if (m.cards && must.n) m.cards = m.cards.filter(c => !outside(c, f) || must.rules.some(q => q.match(c))); // only a required card may break your filters
         if (m.error) marketNote = m.error;
         else { say(`Searching ${cards.length} of your cards and ${m.cards.length} to buy…`); pool = cards.concat(m.cards); r = await run(pool); }
       }
@@ -4584,7 +4600,7 @@ window.GallerySolver = (${solverSrc})(window);
       (f.rbSort === "desc" ? b.rating - a.rating : a.rating - b.rating) ||
       (a.tradeable ? 1 : 0) - (b.tradeable ? 1 : 0) || (a.rareflag > 1 ? 1 : 0) - (b.rareflag > 1 ? 1 : 0);
     const pool = cards.slice().sort(order);
-    const mustPool = pool.concat((special || []).slice().sort(order)); // specials only for a rule that needs one
+    const mustPool = pool.concat(special || []); // cards outside the filters only for a rule that needs one, after any that fit
     const byRating = cards.slice().sort((a, b) => a.rating - b.rating || order(a, b));
     const fits = (c, pos) => f.rbIgnorePos || M.inPos(c, pos);
     const needRating = reqs.filter(q => q.type === "teamRating" && q.op !== "<=").reduce((m, q) => Math.max(m, q.value), 0);

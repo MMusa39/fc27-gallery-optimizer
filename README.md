@@ -110,7 +110,9 @@ Every card in a solution (Cheapest squad, Repeat, Work Area) shows its FUTNEXT p
 
 ### Special cards
 
-With **Allow all special cards** off, the solver uses only the special cards an SBC requires (exactly one TOTW for "min. 1 TOTW"), plus any types you add under **Only allow** (e.g. Team of the Week and nothing else). When a requirement can't be met, it says which of your matching cards were left out and why (maximum rating, active squad, never-use list, ...).
+With **Allow all special cards** off, the solver uses only the special cards an SBC requires (exactly one TOTW for "min. 1 TOTW"), plus any types you add under **Only allow** (e.g. Team of the Week and nothing else). **Required special cards up to** is a second cap, for those required cards only: with a maximum of 82 and this at 85, an 85 TOTW can fill "min. 1 TOTW" while every other card stays at 82 or under. It uses only as many as the SBC needs, ones under the normal maximum first, then the lowest rated. Blank means the same maximum for all.
+
+When a requirement can't be met, it says which of your matching cards were left out and why (maximum rating, active squad, never-use list, ...).
 
 ### Never use in SBCs
 
