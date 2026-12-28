@@ -5851,6 +5851,69 @@ window.GallerySolver = (${solverSrc})(window);
     try { refreshFabs(); } catch (_) {}
   }
 
+  // ---------- SBC storage to the club ----------
+  // Storage holds cards whose player was already in the club. Once that copy is gone (used, sold, swapped),
+  // the place is open and EA lets the storage card move in. Finds every such card, shows them, moves them.
+  // One of each card, since the club takes one copy. A card counts as open only when it isn't in the club
+  // list and EA doesn't call it a duplicate, so nothing in the club is ever swapped out.
+  let so = null;
+  const soLog = m => { so.log.unshift(new Date().toLocaleTimeString() + "  " + m); draw(); };
+  async function findStored() {
+    const me = so = { phase: "finding", list: [], skip: new Set(), log: [], total: 0 }; draw();
+    try {
+      const api = A();
+      if (!api.pageAll) throw new Error("the card reader isn't ready yet");
+      try { repositories.Item.club.reset(); } catch (_) {} // eslint-disable-line no-undef
+      const stored = (await api.pageAll(c => svc().Item.searchStorageItems(c), "SBC storage")).filter(it => is(it, "isPlayer"));
+      const club = await clubCopies();
+      if (stored.length && !club.size) throw new Error("EA didn't return your club, so it can't tell which places are open");
+      const seen = new Set();
+      me.total = stored.length;
+      for (const it of stored) {
+        if (is(it, "isDuplicate") || is(it, "isLimitedUse") || club.has(it.definitionId) || seen.has(it.definitionId)) continue;
+        seen.add(it.definitionId);
+        me.list.push({ it, name: nameOf(it), r: it.rating, special: it.rareflag > 1 });
+      }
+      me.list.sort((a, b) => b.r - a.r || a.name.localeCompare(b.name));
+      me.phase = "found";
+    } catch (e) { me.phase = "done"; me.todo = []; me.log.unshift("Couldn't look: " + (e.message || e) + "."); }
+    if (so === me) draw();
+  }
+  async function moveStored() {
+    if (!so || so.phase !== "found") return;
+    const todo = so.list.filter(x => !so.skip.has(String(x.it.id)));
+    if (!todo.length) return;
+    Object.assign(so, { phase: "running", todo, done: 0, stop: false }); draw();
+    try {
+      for (let i = 0; i < todo.length; i += 20) {
+        if (so.stop) { soLog("Stopped."); break; }
+        const part = todo.slice(i, i + 20);
+        await sleep(gap(900, 1600));
+        const r = await observe(svc().Item.move(part.map(x => x.it), PILE().CLUB));
+        if (!(r && r.success)) { const code = errOf(r); soLog(`EA refused the move (status ${code}).`); if (STOP_ON[code]) soLog(`Stopped: ${STOP_ON[code]}.`); break; }
+        const ids = r.data && Array.isArray(r.data.itemIds) ? new Set(r.data.itemIds.map(String)) : null; // the cards that really moved
+        for (const x of part) { x.st = !ids || ids.has(String(x.it.id)) ? "moved" : "not moved"; if (x.st === "moved") so.done++; }
+        draw();
+      }
+    } catch (e) { soLog("Stopped by an error: " + (e.message || e)); }
+    so.phase = "done";
+    soLog(`Done: moved ${so.done} of ${todo.length} to your club.${so.done ? " Reopen the storage list to see it updated." : ""}`);
+    notify(`Moved ${so.done} player${so.done === 1 ? "" : "s"} from SBC storage to your club.`, !so.done);
+    try { refreshFabs(); } catch (_) {}
+  }
+  function storeHtml() {
+    const head = b => `<div class="card"><div class="row"><div><h2>Storage to club</h2><div class="mut small">Moves SBC storage players into your club where you don't have that card. The rest stay in storage.</div></div><span class="sp"></span>${b}<button class="btn" data-a="close">Close</button></div>`;
+    const logs = so && so.log.length ? `<pre>${esc(so.log.join("\n"))}</pre>` : "";
+    if (!so || so.phase === "finding") return head("") + `<p class="mut">Reading your SBC storage and club\u2026</p></div>`;
+    const found = so.phase === "found", list = found ? so.list.filter(x => !so.skip.has(String(x.it.id))) : so.todo;
+    const table = list.length ? `<table><tr><th>Player</th><th>OVR</th><th></th></tr>${list.map(x => `<tr><td>${esc(x.name)}${x.special ? ' <span class="tag">special</span>' : ""}</td><td>${x.r || ""}</td><td>${found ? `<button class="x" data-soskip="${esc(x.it.id)}" title="Leave ${esc(x.name)} in storage">\u2715</button>` : x.st ? `<span class="tag ${x.st === "moved" ? "ok" : "own"}">${x.st}</span>` : ""}</td></tr>`).join("")}</table>` : "";
+    if (found) return head('<button class="btn" data-a="sofind">Refresh</button>') + (list.length
+      ? `<div class="note"><b>Move ${list.length} of your ${so.total} storage players to your club?</b> Untradeables can't go back to storage afterwards unless you get another copy.
+          <div class="row" style="margin-top:8px"><button class="btn pri" data-a="sogo">Move ${list.length}</button></div></div>${table}`
+      : `<p class="mut">${so.total ? `None of your ${so.total} storage players can move: your club already has each of those cards.` : "Your SBC storage has no players."}</p>`) + "</div>";
+    return head(so.phase === "running" ? '<button class="btn stop" data-a="sostop">Stop</button>' : '<button class="btn" data-a="sofind">Look again</button>') + logs + table + "</div>";
+  }
+
   // ---------- Unassigned to the transfer list ----------
   // Sends the first tradeable players in Unassigned to the transfer list, as many as it has room for: the
   // regular ones first, then duplicates, as the screen shows them. Untradeables can't go there.
@@ -6084,7 +6147,7 @@ window.GallerySolver = (${solverSrc})(window);
 
   // ---------- screens ----------
   // The STOCK CLUB button on the Transfers hub, market search and watch list; SWAP UNTRADEABLES and BULK LIST on the transfer list.
-  const live = { stock: new Set(), swap: new Set(), un: new Set() };
+  const live = { stock: new Set(), swap: new Set(), un: new Set(), store: new Set() };
   function refreshFabs() {
     ensure();
     const stockBusy = run && !run.done, swapBusy = sw && sw.phase === "running";
@@ -6093,34 +6156,41 @@ window.GallerySolver = (${solverSrc})(window);
     swFab.hidden = !(live.swap.size || swapBusy);
     blFab.hidden = !(live.swap.size || listBusy);
     unFab.hidden = !(live.un.size || unBusy);
+    const storeBusy = so && so.phase === "running";
+    soFab.hidden = !(live.store.size || storeBusy);
     blFab.style.bottom = fab.hidden ? "124px" : "176px";
-    if (!live.stock.size && !live.swap.size && !live.un.size && !stockBusy && !swapBusy && !listBusy) closePanel();
+    if (!live.stock.size && !live.swap.size && !live.un.size && !live.store.size && !stockBusy && !swapBusy && !listBusy && !storeBusy) closePanel();
   }
-  function hook(name, kind) {
+  // EA shows SBC storage on the club results screen, told apart by its search type; the button is also on the
+  // Club hub, where the storage tile is.
+  const isStorageScreen = c => { try { return c.clubSearchType === ItemSearchFeature.STORAGE; } catch (_) { return false; } }; // eslint-disable-line no-undef
+  function hook(name, kind, when) {
     const C = window[name];
     if (!C || !C.prototype || !C.prototype.viewDidAppear) return false;
     const flag = "__gxStock_" + kind;
     if (C.prototype[flag]) return true;
     if (!window.__gxWrap || !C.prototype.viewWillDisappear) return false;
-    window.__gxWrap(C, "viewDidAppear", appear => function () { const r = appear.apply(this, arguments); try { live[kind].add(this); refreshFabs(); } catch (_) {} return r; });
+    window.__gxWrap(C, "viewDidAppear", appear => function () { const r = appear.apply(this, arguments); try { if (!when || when(this)) { live[kind].add(this); refreshFabs(); } } catch (_) {} return r; });
     window.__gxWrap(C, "viewWillDisappear", leave => function () { try { live[kind].delete(this); refreshFabs(); } catch (_) {} return leave.apply(this, arguments); });
     C.prototype[flag] = true;
     return true;
   }
   const SCREENS = [["UTTransfersHubViewController", "stock"], ["UTMarketSearchFiltersViewController", "stock"], ["UTWatchListViewController", "stock"],
     ["UTTransferListViewController", "swap"], ["UTTransferListSplitViewController", "swap"],
-    ["UTUnassignedItemsViewController", "un"], ["UTUnassignedItemsSplitViewController", "un"]];
+    ["UTUnassignedItemsViewController", "un"], ["UTUnassignedItemsSplitViewController", "un"],
+    ["UTClubSearchResultsViewController", "store", isStorageScreen], ["UTClubHubViewController", "store"]];
   let tries = 0;
-  const timer = setInterval(() => { if (SCREENS.map(([n, k]) => hook(n, k)).every(Boolean) || ++tries > 300) clearInterval(timer); }, 1000);
+  const timer = setInterval(() => { if (SCREENS.map(([n, k, w]) => hook(n, k, w)).every(Boolean) || ++tries > 300) clearInterval(timer); }, 1000);
 
   // ---------- panel ----------
-  let host = null, root = null, fab = null, swFab = null, blFab = null, unFab = null, view = "stock";
+  let host = null, root = null, fab = null, swFab = null, blFab = null, unFab = null, soFab = null, view = "stock";
   const CSS = `
     :host{all:initial} [hidden]{display:none!important}
-    .fab,.swfab,.blfab,.unfab{position:fixed;right:18px;bottom:124px;z-index:2147483000;background:#7c5cff;color:#fff;border:0;border-radius:24px;padding:11px 18px;font:800 13px/1 system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer}
+    .fab,.swfab,.blfab,.unfab,.sofab{position:fixed;right:18px;bottom:124px;z-index:2147483000;background:#7c5cff;color:#fff;border:0;border-radius:24px;padding:11px 18px;font:800 13px/1 system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 6px 20px rgba(0,0,0,.45);cursor:pointer}
     .fab.on{background:#22e3c3;color:#04201b}
     .swfab{background:#1d6ff2;bottom:72px}
     .blfab{background:#0f9d6b}
+    .sofab{background:#1d6ff2;bottom:72px}
     .unfab{background:#1d6ff2;bottom:72px}.unfab:disabled{opacity:.75}
     .bump{display:inline-flex;gap:8px;align-items:center;background:#101d31;border:1px solid #1f3049;border-radius:10px;padding:5px 6px}
     .bump .btn{min-width:38px;font-size:16px;line-height:1;touch-action:manipulation}
@@ -6146,9 +6216,11 @@ window.GallerySolver = (${solverSrc})(window);
     host.id = "gx-stock-host";
     document.documentElement.appendChild(host);
     root = host.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${CSS}</style><button class="fab" hidden>STOCK CLUB</button><button class="swfab" hidden>SWAP UNTRADEABLES</button><button class="blfab" hidden>BULK LIST</button><button class="unfab" hidden>SEND TO TRANSFER LIST</button><div class="wrap" hidden></div>`;
+    root.innerHTML = `<style>${CSS}</style><button class="fab" hidden>STOCK CLUB</button><button class="swfab" hidden>SWAP UNTRADEABLES</button><button class="blfab" hidden>BULK LIST</button><button class="unfab" hidden>SEND TO TRANSFER LIST</button><button class="sofab" hidden>STORAGE TO CLUB</button><div class="wrap" hidden></div>`;
     fab = root.querySelector(".fab");
     swFab = root.querySelector(".swfab");
+    soFab = root.querySelector(".sofab");
+    soFab.addEventListener("click", () => { view = "store"; root.querySelector(".wrap").hidden = false; if (so && so.phase === "running") draw(); else findStored(); });
     unFab = root.querySelector(".unfab");
     unFab.addEventListener("click", () => sendUnassigned());
     blFab = root.querySelector(".blfab");
@@ -6157,10 +6229,11 @@ window.GallerySolver = (${solverSrc})(window);
     swFab.addEventListener("click", () => { view = "swap"; root.querySelector(".wrap").hidden = false; draw(); if (!sw || sw.phase === "done" || (sw.phase === "found" && !sw.list.length)) findSwaps(); });
     const wrap = root.querySelector(".wrap");
     wrap.addEventListener("click", e => {
-      const t = e.target.closest("[data-a],[data-del],[data-blskip],[data-bump]");
+      const t = e.target.closest("[data-a],[data-del],[data-blskip],[data-bump],[data-soskip]");
       if (!t) { if (e.target === wrap) closePanel(); return; }
       const s = load();
       if (t.dataset.bump) { bumpPrices(t.dataset.bump, Number(t.dataset.dir)); return; }
+      if (t.dataset.soskip) { so.skip.add(t.dataset.soskip); draw(); return; }
       if (t.dataset.blskip) { bl.skip.add(t.dataset.blskip); draw(); return; }
       if (t.dataset.del) { s.list = s.list.filter(p => p.key !== t.dataset.del); save(s); draw(); return; }
       const a = t.dataset.a;
@@ -6173,6 +6246,9 @@ window.GallerySolver = (${solverSrc})(window);
       else if (a === "dropowned") dropOwned();
       else if (a === "import") root.querySelector("input[type=file]").click();
       else if (a === "clear") { if (confirmClear()) { s.list = []; save(s); draw(); } }
+      else if (a === "sofind") findStored();
+      else if (a === "sogo") moveStored();
+      else if (a === "sostop") { so.stop = true; }
       else if (a === "blfind") findBulk();
       else if (a === "blreview") { bl.plan = bulkPlan(); bl.skip = new Set(); bl.log = []; bl.phase = "review"; draw(); }
       else if (a === "blback") { bl.phase = "pick"; draw(); }
@@ -6403,10 +6479,12 @@ window.GallerySolver = (${solverSrc})(window);
     fab.classList.toggle("on", !!going);
     fab.textContent = going ? `STOCKING \u00b7 ${run.bought} bought \u00b7 ${run.searches} searches` : "STOCK CLUB";
     if (swFab) swFab.textContent = sw && sw.phase === "running" ? `SWAPPING \u00b7 ${sw.done || 0} of ${sw.list.length}` : "SWAP UNTRADEABLES";
+    if (soFab) soFab.textContent = so && so.phase === "running" ? `MOVING \u00b7 ${so.done} of ${so.todo.length}` : "STORAGE TO CLUB";
     if (blFab) blFab.textContent = bl && bl.phase === "running" ? `LISTING \u00b7 ${bl.done} of ${bl.todo.length}` : "BULK LIST";
     const wrap = root.querySelector(".wrap");
     if (wrap.hidden) return;
     if (view === "bulk") { wrap.innerHTML = bulkHtml(); bulkSum(); return; }
+    if (view === "store") { wrap.innerHTML = storeHtml(); return; }
     if (view === "swap") { wrap.innerHTML = swapHtml(going); return; }
     const st = id => {
       const v = run && run.status[id];

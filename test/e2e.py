@@ -1595,6 +1595,41 @@ with sync_playwright() as p:
             xp.evaluate("() => { window.__uc.viewWillDisappear(); const [a, b, c, d] = window.__keepU; services.Item.requestUnassignedItems = a; services.Item.requestTransferItems = b; services.Item.move = c; repositories.Item = d; window.__baseLeft = 0; }")
             un.wait_for(state="hidden", timeout=5000)
             print("ok  unassigned: the button shows on that screen only and sends the first tradeable players that fit to the transfer list (duplicates last), counting only the ones EA moved")
+            # SBC storage to the club: every storage player whose card isn't in the club, after a look at the list
+            xp.evaluate("""() => {
+              const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });
+              const Base = Object.getPrototypeOf(UTTransferListSplitViewController.prototype);
+              const cls = () => { function V(t) { this.clubSearchType = t; } V.prototype = Object.create(Base); V.prototype.constructor = V; V.prototype.viewDidAppear = function viewDidAppear() { this.superclass(); window.__sv2 = 1; }; return V; };
+              window.ItemSearchFeature = Object.assign({ STORAGE: 'storage', CLUB: 'club' }, window.ItemSearchFeature || {});
+              window.UTClubSearchResultsViewController = cls(); window.UTClubHubViewController = cls();
+              const c = (id, def, dup, player = true) => ({ id, definitionId: def, rating: 80 + (id % 9), rareflag: 1, isPlayer: () => player, isTradeable: () => false, isDuplicate: () => dup, isLimitedUse: () => false, getStaticData: () => ({ name: 'S' + id }) });
+              window.__club = [c(900, 1, false)];
+              // 11: in the club; 12, 13: the same open card twice; 14: open; 15: EA calls it a duplicate; 16: not a player; 17: open
+              window.__st = [c(11, 1, true), c(12, 2, false), c(13, 2, false), c(14, 4, false), c(15, 5, true), c(16, 6, false, false), c(17, 7, false)];
+              window.__smv = []; window.__keepS = [window.__gxApi.pageAll, S.Item.move];
+              window.__gxApi.pageAll = async (fn, label) => (label === 'club' ? window.__club : label === 'SBC storage' ? window.__st : []);
+              S.Item.move = (items, pile, flag) => { window.__smv.push([items.map(i => i.id), pile, flag === undefined]); return obs({ success: true, status: 200, data: { itemIds: items.map(i => i.id).filter(i => i !== 14) } }); };
+            }""")
+            xp.wait_for_timeout(1500)
+            xp.evaluate("() => { window.__cv = new UTClubSearchResultsViewController(ItemSearchFeature.CLUB); window.__cv.viewDidAppear(); }")
+            assert not sh.locator(".sofab").is_visible()                                          # the ordinary club list: no button
+            xp.evaluate("() => { window.__cv.viewWillDisappear(); window.__cv = new UTClubSearchResultsViewController(ItemSearchFeature.STORAGE); window.__cv.viewDidAppear(); }")
+            sh.locator(".sofab").wait_for(state="visible", timeout=5000)
+            sh.locator(".sofab").click()
+            sh.locator("button[data-a=sogo]", has_text="Move 3").wait_for(timeout=5000)
+            assert xp.evaluate("window.__smv") == []
+            sh.locator("button[data-soskip='17']").click()
+            sh.locator("button[data-a=sogo]", has_text="Move 2").click()
+            sh.locator("text=Done: moved 1 of 2").wait_for(timeout=5000)
+            assert xp.evaluate("window.__smv.map(m => [m[0].slice().sort(), m[1], m[2]])") == [[[12, 14], 7, True]], xp.evaluate("window.__smv")
+            assert "not moved" in sh.locator(".card").inner_text()
+            xp.evaluate("() => { window.__club = []; }"); sh.locator("button[data-a=sofind]").click()    # club couldn't be read: nothing offered
+            sh.locator("text=didn't return your club").wait_for(timeout=5000)
+            assert sh.locator("button[data-a=sogo]").count() == 0
+            sh.locator("button[data-a=close]").click()
+            xp.evaluate("() => { window.__cv.viewWillDisappear(); [window.__gxApi.pageAll, services.Item.move] = window.__keepS; window.__baseLeft = 0; }")
+            sh.locator(".sofab").wait_for(state="hidden", timeout=5000)
+            print("ok  storage to club: on the storage screen only, lists each storage player whose card isn't in the club (one of each, never a duplicate), moves them after a confirm, and counts only the ones EA moved")
             # Bulk list: pick ratings, a price for each, review, list
             xp.evaluate("""() => {
               const S = services, obs = r => ({ observe(scope, cb) { setTimeout(() => cb({ unobserve() {} }, r), 5); } });

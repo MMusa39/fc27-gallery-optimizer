@@ -175,6 +175,10 @@ The **STOCK CLUB** button appears on the Transfers screens. Add players by name 
 
 **SEND TO TRANSFER LIST** (the blue button on the Unassigned screen) sends the first tradeable players there to your transfer list, as many as it has room for: regular ones first, then duplicates. It says how many EA moved and how many didn't fit. Untradeables can't go to the transfer list.
 
+## Storage to club
+
+**STORAGE TO CLUB** (the blue button on the SBC Storage list and the Club screen) finds every SBC storage player whose card isn't in your club, one of each, and shows them; ✕ leaves one in storage. **Move N** moves them to your club. Cards your club already has stay in storage, and nothing in the club is swapped out. Untradeables can't go back to storage unless you get another copy.
+
 ## Keeping the repo private
 
 The extension and the phone userscript can load everything from a private repo with a read-only token:
