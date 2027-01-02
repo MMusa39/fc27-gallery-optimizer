@@ -1,6 +1,6 @@
 {
  "version": 1,
- "updated": "2026-12-11",
+ "updated": "2027-01-02",
  "source": "FC 27 Gallery set list",
  "sets": [
   {
@@ -175,6 +175,22 @@
     175000,
     210000,
     250000
+   ],
+   "sTokens": 75,
+   "menOrWomen": false
+  },
+  {
+   "id": "new-winter-wildcards",
+   "cat": "Rarities",
+   "name": "Winter Wildcards",
+   "size": 10,
+   "req": "rarity:Winter Wildcards",
+   "grades": [
+    10000,
+    75000,
+    150000,
+    250000,
+    450000
    ],
    "sTokens": 75,
    "menOrWomen": false
